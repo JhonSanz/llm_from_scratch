@@ -175,3 +175,238 @@ Lo otro es que fue capaz de codificar y decodificar **someunknownPlace** aún si
 ```
 
 gracias a esto el tanto el tokenizer y el LLM que se entrene con el podrá manejar cualquier texto, incluso si el texto tiene palabras que no conoce de su entrenamiento
+
+# Data sampling with sliding window
+
+El objetivo es predecir la siguiente palabra, entonces hacemos el siguiente truco
+
+![alt text](image.png)
+
+```python
+with open("the-verdict.txt", "r", encoding="utf-8") as f:
+    raw_text = f.read()
+
+enc_text = tokenizer.encode(raw_text)
+enc_sample = enc_text[50:]
+
+context_size = 4         #1
+x = enc_sample[:context_size]
+y = enc_sample[1:context_size+1]
+print(f"x: {x}")
+print(f"y:      {y}")
+
+>>  x: [290, 4920, 2241, 287]
+    y:      [4920, 2241, 287, 257]
+
+for i in range(1, context_size+1):
+    context = enc_sample[:i]
+    desired = enc_sample[i]
+    print(context, "---->", desired)
+
+>>  [290] ----> 4920
+    [290, 4920] ----> 2241
+    [290, 4920, 2241] ----> 287
+    [290, 4920, 2241, 287] ----> 257
+```
+
+de esa manera vemos que en X van quedando las palabras input y en Y el objetivo de la predicción. Esto es muy similar a lo que hice alguna vez para intentar predecir precios de mercado, basarme en una ventana X de precios para intentar determinar el precio de mañana (BTW es una mala idea)
+
+Todavía falta un paso para convertir los tokens que tenemos en embeddings, necesitamos implementar un data loader eficiente que itere sobre el input dataset, y retorne los inputs y los targets como tensores de pytorch.
+
+![alt text](image-1.png)
+
+```python
+import torch
+from torch.utils.data import Dataset, DataLoader
+
+
+class GPTDatasetV1(Dataset):
+    def __init__(self, txt, tokenizer, max_length, stride):
+        self.input_ids = []
+        self.target_ids = []
+
+        token_ids = tokenizer.encode(txt)    
+
+        for i in range(0, len(token_ids) - max_length, stride):     
+            input_chunk = token_ids[i:i + max_length]
+            target_chunk = token_ids[i + 1: i + max_length + 1]
+            self.input_ids.append(torch.tensor(input_chunk))
+            self.target_ids.append(torch.tensor(target_chunk))
+
+    def __len__(self):    
+        return len(self.input_ids)
+
+    def __getitem__(self, idx):         
+        return self.input_ids[idx], self.target_ids[idx]
+
+def create_dataloader_v1(
+    txt,
+    batch_size=4,
+    max_length=256,
+    stride=128,
+    shuffle=True,
+    drop_last=True,
+    num_workers=0
+):
+    tokenizer = tiktoken.get_encoding("gpt2")                         
+    dataset = GPTDatasetV1(txt, tokenizer, max_length, stride)   
+    dataloader = DataLoader(
+        dataset,
+        batch_size=batch_size,
+        shuffle=shuffle,
+        # drop_last=True drops the last batch if it is shorter than the specified batch_size to prevent loss spikes during
+        drop_last=drop_last,
+        num_workers=num_workers     
+    )
+
+    return dataloader
+```
+
+
+Ahora veamos en pequeño ejemplo de como funcionaría, para ver los parámetros en acción
+
+```python
+with open("the-verdict.txt", "r", encoding="utf-8") as f:
+    raw_text = f.read()
+
+dataloader = create_dataloader_v1(
+    raw_text,
+    batch_size=1,
+    max_length=4,
+    stride=1,
+    shuffle=False
+)
+data_iter = iter(dataloader) # convertimos en iterador para usar next()
+first_batch = next(data_iter)
+print(first_batch)
+
+>> [tensor([[  40,  367, 2885, 1464]]), tensor([[ 367, 2885, 1464, 1807]])]
+```
+
+vemos que el tensor tiene 4 columnas, debido al parámetro `max_length=4` y para entender el `stride=1` veamos esta imagen
+
+![alt text](image-2.png)
+
+si `max_length = stride = 4` estamos en el caso donde prevenimos el solapamiento de las palabras.
+
+Otro parámetro importante que menciona el libro es `batch_size` y dice textualmente
+
+"...small batch sizes require less memory during training but lead to more noisy model updates. Just like in regular deep learning, the batch size is a tradeoff and a hyperparameter to experiment with when training LLMs."
+
+```python
+dataloader = create_dataloader_v1(
+    raw_text,
+    batch_size=8,
+    max_length=4,
+    stride=4,
+    shuffle=False
+)
+data_iter = iter(dataloader)
+inputs, targets = next(data_iter)
+print("Inputs:\n", inputs)
+print("\nTargets:\n", targets)
+
+>> Inputs:
+ tensor([[   40,   367,  2885,  1464],
+        [ 1807,  3619,   402,   271],
+        [10899,  2138,   257,  7026],
+        [15632,   438,  2016,   257],
+        [  922,  5891,  1576,   438],
+        [  568,   340,   373,   645],
+        [ 1049,  5975,   284,   502],
+        [  284,  3285,   326,    11]])
+
+Targets:
+ tensor([[  367,  2885,  1464,  1807],
+        [ 3619,   402,   271, 10899],
+        [ 2138,   257,  7026, 15632],
+        [  438,  2016,   257,   922],
+        [ 5891,  1576,   438,   568],
+        [  340,   373,   645,  1049],
+        [ 5975,   284,   502,   284],
+        [ 3285,   326,    11,   287]])
+```
+
+>
+>#### Claude dice
+>
+>`batch_size` es la cantidad de ejemplos (filas) que se agrupan en un paquete, y en cada paso de entrenamiento el modelo recibe un paquete completo. En el último ejemplo `max_length=4` define el ancho de cada fila y `batch_size=8` define cuántas filas hay, así que `inputs` tiene forma `[8, 4]`. Como `stride=4`, cada fila empieza justo donde terminó la anterior, por eso la segunda fila arranca en `1807`, el token que seguía a `1464`.
+>
+>Cada llamada a `next(data_iter)` entrega el siguiente paquete de 8. Con ese paquete el modelo predice las 8 secuencias a la vez, calcula una pérdida promediada entre ellas y actualiza los pesos una sola vez. Eso explica el tradeoff que menciona el libro. Un batch pequeño usa menos memoria, pero el gradiente sale de pocos ejemplos y las actualizaciones son más ruidosas. Un batch grande da un gradiente más estable a cambio de más memoria y menos actualizaciones por época.
+>
+>Sobre el vocabulario, una *iteración* suele referirse a procesar un batch y una *época* (epoch) a una pasada completa por todo el dataset. Con 100 ejemplos y `batch_size=8` una época tiene 12 iteraciones y sobran 4 ejemplos. Con `drop_last=True` ese último batch incompleto se descarta.
+
+# Creating token embeddings
+
+El último paso para preparar el texto para el entrenamiento del LLM es **convertir los token IDs en embeddings vectors**. Como paso preliminar debemos inicializar los pesos de los embeddings con pesos aleatorios.
+
+
+```python
+# supongamos estas palabras fueron convertidos a esos token IDs
+["fox", "jumps", "over", "dog"] 
+input_ids = torch.tensor([2, 3, 5, 1])
+
+vocab_size = 6
+output_dim = 3
+torch.manual_seed(123)
+embedding_layer = torch.nn.Embedding(vocab_size, output_dim)
+print(embedding_layer.weight)
+
+# There is one row for each of the six possible tokens in the vocabulary, and there is one column for each of the three embedding dimensions.
+
+>> tensor([[ 0.3374, -0.1778, -0.1690],
+        [ 0.9178,  1.5810,  1.3010],
+        [ 1.2753, -0.2010, -0.1606],
+        [-0.4015,  0.9666, -1.1481],
+        [-1.1589,  0.3255, -0.6315],
+        [-2.8400, -0.7849, -1.4096]], requires_grad=True)
+
+print(embedding_layer(torch.tensor([3])))
+
+>> tensor([[-0.4015,  0.9666, -1.1481]], grad_fn=<EmbeddingBackward0>)
+```
+
+Esta cita es muy importante:
+
+> If we compare the embedding vector for token ID 3 to the previous embedding matrix, we see that it is identical to the fourth row. In other words, **the embedding layer is essentially a lookup operation** that retrieves rows from the embedding layer’s weight matrix via a token ID.
+
+Entonces esto queda de la siguiente manera, vamos a tomar los tokenIDs para referenciar los valores de la matriz, es decir, tomar el valor `3` de 
+
+```python
+["fox", "jumps", "over", "dog"] 
+input_ids = torch.tensor([2, 3, 5, 1])
+```
+
+es equivalente a `jumps`, y el lookup es `tensor([[-0.4015,  0.9666, -1.1481]], grad_fn=<EmbeddingBackward0>)` como vimos previamente, por lo tanto esta imagen muestra como queda la matriz al hacer cada lookup
+
+![alt text](image-3.png)
+
+osea
+
+```python
+# vemos que el tokenID representa la palabra y al mismo tiempo es el lookup en la matiz
+>> tensor([
+        [ 1.2753, -0.2010, -0.1606], # fox   [2]
+        [-0.4015,  0.9666, -1.1481], # jumps [3]
+        [-2.8400, -0.7849, -1.4096], # over  [5]
+        [ 0.9178,  1.5810,  1.3010]  # dog   [1]
+    ], grad_fn=<EmbeddingBackward0>)
+```
+
+# Encoding word positions
+
+En principio los token embeddings son un input adecuado para un LLM. Sin embargo, los LLM en su mecanismo de atención no tienen una noción de posición u orden de los tokens dentro de una secuencia.
+
+Como vimos anteriormente mapeamos los tokens pero nunca tuvimos una noción de orden, veamos el problema en la siguiente imagen
+
+![alt text](image-5.png)
+
+vemos que se hace referencia obviamente al mismo vector al tener dos veces `fox`, sim importarle donde está localizado, por lo tanto vamos a inyectar mas información
+
+Tenemos dos categorías:
+
+- relative positional embeddings
+- absolute positional embeddings
+
+
+
