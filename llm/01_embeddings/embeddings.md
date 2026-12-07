@@ -1,4 +1,4 @@
-Mis apuntes de "Build a Large Language Model From Scratch  by Sebastian Raschka"
+Mis apuntes de "Build a Large Language Model From Scratch" de Sebastian Raschka
 
 # Working with text data
 
@@ -15,8 +15,6 @@ Uno de los primeros y mas populares métodos es Word2Vec
 Esto lo representan como un gráfico de dos dimensiones donde las palabras están agrupadas por significado: nombres de aves, nombres de capitales europeas etc estan cerca 
 
 "Word embeddings can have varying dimensions, from one to thousands. A higher dimensionality might capture more nuanced relationships but at the cost of computational efficiency" Eso es muy importante tenerlo en cuenta, y a su vez justifica la cantidad de dinero que estas empresas han gastado en GPU, se busca tener el balance entre calidad de software y la disponibilidad de hardware. Podríamos imaginar embeddings de infinitas dimensiones pero es imposible computacionalmente
-
-"Word embeddings can have varying dimensions, from one to thousands. A higher dimensionality might capture more nuanced relationships but at the cost of computational efficiency."
 
 # Tokenizing text
 
@@ -56,7 +54,7 @@ print(preprocessed[:30])
 
 # Convirtiendo los tokens en token IDs
 
-Ahora hay que convertir esos tokens en valores numericos enteros. Lo que hacemos es construir un vocabulario, este define como mapeamos cada palabra única y caracter especial
+Ahora hay que convertir esos tokens en valores numéricos enteros. Lo que hacemos es construir un vocabulario, este define como mapeamos cada palabra única y caracter especial
 
 ```python
 all_words = sorted(set(preprocessed))
@@ -69,7 +67,7 @@ for i, item in enumerate(vocab.items()):
 
 >>  ('!', 0)
     ('"', 1)
-    ("'",)
+    ("'", 2)
     ...
     ('Her', 49)
     ('Hermia', 50)
@@ -88,8 +86,10 @@ como vemos en el codigo estos marcadores especiales se agregan al final, lo cual
 Y ahora con la siguiente clase podremos tomar el vocabulario para representar las palabras a numeros, y los numeros a palabras 
 
 ```python
+import re
+
 class SimpleTokenizer:
-def __init__(self, vocab):
+    def __init__(self, vocab):
         self.str_to_int = vocab
         self.int_to_str = { i:s for s,i in vocab.items()}
 
@@ -137,7 +137,7 @@ the <|unk|>.
 Así pudimos encode y decode el texto, de hecho hay muchos otros tokens especiales que usan los investigadores, pero por ahora no nos importan.
 
 
-# BYTE PAIR ENCONDING TOKENIZER
+# BYTE PAIR ENCODING TOKENIZER
 
 Este es un algoritmo mucho mas sofisticado, de hecho se usó para GPT-2 y GPT-3. Implementarlo no es de nuestro interés, y para eso podemos usar `pip install tiktoken` 
 
@@ -147,7 +147,7 @@ import tiktoken
 
 tokenizer = tiktoken.get_encoding("gpt2")
 text = (
-    "Hello, do you like tea? <|endoftext|> In the sunlit terraces"
+    "Hello, do you like tea? <|endoftext|> In the sunlit terraces "
      "of someunknownPlace."
 )
 integers = tokenizer.encode(text, allowed_special={"<|endoftext|>"})
@@ -174,7 +174,7 @@ Lo otro es que fue capaz de codificar y decodificar **someunknownPlace** aún si
 [33901,   86,    343,   86,  220,    959 ] 
 ```
 
-gracias a esto el tanto el tokenizer y el LLM que se entrene con el podrá manejar cualquier texto, incluso si el texto tiene palabras que no conoce de su entrenamiento
+gracias a esto tanto el tokenizer como el LLM que se entrene con el podrá manejar cualquier texto, incluso si el texto tiene palabras que no conoce de su entrenamiento
 
 # Data sampling with sliding window
 
@@ -254,7 +254,7 @@ def create_dataloader_v1(
         dataset,
         batch_size=batch_size,
         shuffle=shuffle,
-        # drop_last=True drops the last batch if it is shorter than the specified batch_size to prevent loss spikes during
+        # drop_last=True drops the last batch if it is shorter than the specified batch_size to prevent loss spikes during training
         drop_last=drop_last,
         num_workers=num_workers     
     )
@@ -414,7 +414,7 @@ Como vimos anteriormente mapeamos los tokens pero nunca tuvimos una noción de o
 
 ![alt text](image-5.png)
 
-vemos que se hace referencia obviamente al mismo vector al tener dos veces `fox`, sim importarle donde está localizado, por lo tanto vamos a inyectar mas información
+vemos que se hace referencia obviamente al mismo vector al tener dos veces `fox`, sin importarle donde está localizado, por lo tanto vamos a inyectar mas información
 
 Tenemos dos categorías:
 
@@ -428,7 +428,7 @@ Por ejemplo el primer token tendrá un embedding posicional específico, el segu
 
 ![alt text](image-6.png)
 
-los **relative positional embeddings** hace énfasis en la posición relativa o distancia entre tokens. Esto significa que el modelo aprende la relación en términos de "qué tan lejos" ne lugar de "en que posición exacta", la ventaja es que el modelo puede generalizar mejor secuencias de varias longitudes, aunque no haya visto esas longitudes durante el entrenamiento.
+los **relative positional embeddings** hace énfasis en la posición relativa o distancia entre tokens. Esto significa que el modelo aprende la relación en términos de "qué tan lejos" en lugar de "en que posición exacta", la ventaja es que el modelo puede generalizar mejor secuencias de varias longitudes, aunque no haya visto esas longitudes durante el entrenamiento.
 
 los modelos GPT usan absolute positional, así que veremos el ejemplo de esa manera
 
@@ -486,3 +486,45 @@ print(input_embeddings.shape)
 
 >> torch.Size([8,4,256])
 ```
+
+>
+>#### Claude dice
+>
+>**¿En qué momento se entrenan los pesos de la matriz?**
+>
+>En este capítulo la matriz solo se inicializa con valores aleatorios. El entrenamiento llega en el capítulo 5, durante el pre-entrenamiento. La capa de embeddings forma parte del modelo, igual que las capas de atención de los capítulos 3 y 4, y se entrena junto con todas ellas. En cada paso pasa lo siguiente.
+>
+>1. Entra un batch de token IDs, por ejemplo `inputs` de forma `[8, 4]`.
+>2. La capa de embeddings hace el lookup y devuelve un tensor `[8, 4, 256]`.
+>3. Se suman los embeddings posicionales y el resultado recorre el resto del modelo.
+>4. El modelo predice el siguiente token en cada posición y la predicción se compara con `targets`, los mismos que armamos con el sliding window. De esa comparación sale la pérdida (loss).
+>5. `loss.backward()` calcula cuánto contribuyó cada peso al error, incluidas las filas de la matriz de embeddings que se usaron en el lookup.
+>6. El optimizador mueve cada peso un poco en la dirección que reduce el error, y la matriz de embeddings recibe ese ajuste como cualquier otro peso.
+>
+>Esto se repite millones de veces, y por eso los pesos llevan `requires_grad=True`. Así PyTorch sabe que son parámetros que debe ajustar.
+>
+>**¿Por qué terminan teniendo significado?**
+>
+>Nadie le indica al modelo que "perro" y "gato" se parecen. Ambas palabras aparecen en contextos parecidos ("el ___ duerme en el sofá"), y para predecir bien el siguiente token le conviene que sus vectores produzcan salidas parecidas. Con el entrenamiento esos vectores se van acercando. Es la misma intuición de Word2Vec del inicio de estos apuntes, aunque en GPT los embeddings se aprenden dentro de la propia tarea de predecir el siguiente token.
+>
+>**Solo se actualizan las filas usadas**
+>
+>En cada paso reciben gradiente únicamente las filas de los tokens que aparecieron en el batch.
+>
+>```python
+>import torch
+>
+>torch.manual_seed(123)
+>emb = torch.nn.Embedding(6, 3)
+>ids = torch.tensor([2, 3, 5, 1])
+>
+>loss = emb(ids).sum()   # una pérdida de juguete
+>loss.backward()
+>print(emb.weight.grad)
+>```
+>
+>Las filas 0 y 4 salen con gradiente cero porque esos tokens no estaban en la secuencia, así que el optimizador las deja igual en ese paso. Un token que casi nunca aparece en el texto de entrenamiento recibe pocas actualizaciones y su vector queda mal aprendido.
+>
+>**El lookup como multiplicación**
+>
+>Buscar una fila equivale a multiplicar un vector one-hot por la matriz de pesos. Para el token 3 en un vocabulario de 6, `[0, 0, 0, 1, 0, 0] @ W` devuelve justo la fila 3. Por eso la capa de embeddings se entrena igual que una capa lineal común, y el lookup es simplemente una forma más eficiente de hacer esa multiplicación.
