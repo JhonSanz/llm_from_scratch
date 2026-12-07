@@ -393,6 +393,19 @@ osea
     ], grad_fn=<EmbeddingBackward0>)
 ```
 
+>
+>#### Claude dice
+>
+>Los vectores que salen del lookup son los **token embeddings**. La matriz de arriba con fox, jumps, over y dog ya es el token embedding de esa secuencia.
+>
+>Conviene separar dos cosas que se parecen. `embedding_layer.weight` es la matriz de pesos, de tamaño `[vocab_size, output_dim]`, con una fila por cada token del vocabulario. Es la tabla donde se hace el lookup. En cambio `embedding_layer(input_ids)` es el resultado del lookup y contiene solo las filas de los tokens de la secuencia, en el orden en que aparecen. Eso es lo que el libro llama token embeddings.
+>
+>Por ahora sus valores son aleatorios. El modelo los va ajustando durante el entrenamiento porque son parámetros, y por eso aparece `requires_grad=True`. Aun así ya cuentan como token embeddings.
+>
+>En la práctica el lookup se hace sobre un batch completo. Con el dataloader de antes, `batch_size=8` y `max_length=4`, `inputs` tiene forma `[8, 4]`. Si `output_dim` fuera 256, el lookup daría un tensor `[8, 4, 256]`, donde cada token ID quedó reemplazado por su vector.
+>
+>Los embeddings posicionales absolutos salen de otra capa `Embedding` con el mismo tamaño de vector, que recibe las posiciones `0, 1, 2, 3` en lugar de token IDs. Después se suman con `input_embeddings = token_embeddings + pos_embeddings`, y así dos apariciones de la misma palabra en posiciones distintas terminan con vectores distintos.
+
 # Encoding word positions
 
 En principio los token embeddings son un input adecuado para un LLM. Sin embargo, los LLM en su mecanismo de atención no tienen una noción de posición u orden de los tokens dentro de una secuencia.
@@ -409,4 +422,67 @@ Tenemos dos categorías:
 - absolute positional embeddings
 
 
+los **absolute positional embeddings** están directamente asociados con posiciones específicas en una secuencia. Para cada posición en la secuencia del input, un embeddings unico es agregado al token's embedding para transmitir su posición exacta
 
+Por ejemplo el primer token tendrá un embedding posicional específico, el segundo otro embeddings distinto.
+
+![alt text](image-6.png)
+
+los **relative positional embeddings** hace énfasis en la posición relativa o distancia entre tokens. Esto significa que el modelo aprende la relación en términos de "qué tan lejos" ne lugar de "en que posición exacta", la ventaja es que el modelo puede generalizar mejor secuencias de varias longitudes, aunque no haya visto esas longitudes durante el entrenamiento.
+
+los modelos GPT usan absolute positional, así que veremos el ejemplo de esa manera
+
+```python
+vocab_size = 50257
+output_dim = 256
+token_embedding_layer = torch.nn.Embedding(vocab_size, output_dim)
+
+max_length = 4
+dataloader = create_dataloader_v1(
+    raw_text, batch_size=8, max_length=max_length,
+   stride=max_length, shuffle=False
+)
+data_iter = iter(dataloader)
+inputs, targets = next(data_iter)
+print("Token IDs:\n", inputs)
+print("\nInputs shape:\n", inputs.shape)
+
+
+# As we can see, the token ID tensor is 8 × 4 dimensional, meaning that the data batch consists of eight text samples with four tokens each.
+>> Token IDs:
+ tensor([[   40,   367,  2885,  1464],
+        [ 1807,  3619,   402,   271],
+        [10899,  2138,   257,  7026],
+        [15632,   438,  2016,   257],
+        [  922,  5891,  1576,   438],
+        [  568,   340,   373,   645],
+        [ 1049,  5975,   284,   502],
+        [  284,  3285,   326,    11]])
+
+Inputs shape:
+ torch.Size([8, 4]) 
+
+
+token_embeddings = token_embedding_layer(inputs)
+print(token_embeddings.shape)
+
+# The 8 × 4 × 256–dimensional tensor output shows that each token ID is now embedded as a 256-dimensional vector.
+>> torch.Size([8, 4, 256])
+```
+
+Con el enfoque de posición absoluta haremos este truco simple pero efectivo
+
+```python
+context_length = max_length
+# The input to the pos_embeddings is usually a placeholder vector torch.arange(context_length), which contains a sequence of numbers 0, 1, ..., up to the maximum input length
+pos_embedding_layer = torch.nn.Embedding(context_length, output_dim)
+pos_embeddings = pos_embedding_layer(torch.arange(context_length))
+print(pos_embeddings.shape)
+
+>> torch.Size([4, 256])
+
+input_embeddings = token_embeddings + pos_embeddings
+print(input_embeddings.shape)
+
+>> torch.Size([8,4,256])
+```
