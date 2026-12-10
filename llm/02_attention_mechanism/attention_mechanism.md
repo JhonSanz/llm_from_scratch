@@ -40,13 +40,13 @@ La frase completa es `x = "You journey starts with one step"`
 
 cada elemento de la secuencia $x^{(T)}$ corresponde a un d-dimentional embedding vector representando un token específico.
 
-> En self-attention nuestro objetivo es calcular los **Context vectors** $z^i$ para cada elemento $xî$ de la secuencia de entrada 
+> En self-attention nuestro objetivo es calcular los **Context vectors** $z^i$ para cada elemento $x^T$ de la secuencia de entrada 
 >
 > El **Context vectors** puede entenderse como un embedding vector enriquecido
 
 Concentrémonos en el elmento de entrada $x^{(2)}$ el cual corresponde con "journey", y su correspondiente context vector $z^{(2)}$. Ese enhanced context vector $z^{(2)}$ es un embedding que contiene información acerca de $x^{(2)}$ y todos los otros input elements $x^{(1)}$ to $x^{(T)}$
 
-"Context vectors play a crucial role in self-attention. Their purpose is to create enriched representations of each element in an input sequence (like a sentence) by incorporating information from all other elements in the sequence (figure 3.7). This is essential in LLMs, which need to understand the relationship and relevance of words in a sentence to each other."
+"Context vectors play a crucial role in self-attention. Their purpose is to create enriched representations of each element in an input sequence (like a sentence) by incorporating information from all other elements in the sequence. This is essential in LLMs, which need to understand the relationship and relevance of words in a sentence to each other."
 
 ```python
 import torch
@@ -59,3 +59,58 @@ inputs = torch.tensor(
    [0.05, 0.80, 0.55]] # step     (x^6)
 )
 ```
+
+Entonces el primer paso es calcular los valores intermedios $w$ llamados **attention scores** (en la figura aparecen truncados a un decimal)
+
+![alt text](image-3.png)
+
+Entonces para no perdernos.... 
+
+- el objetivo general es calcular el **context vector $z^{(2)}$**
+- para eso hacemos un paso intermedio, necesitamos calcular $w$ el **attention score**
+- entonces usamos el segundo elemento de entrada $x^{(2)}$ como query
+
+para esto calculamos el producto punto entre el query $x^{(2)}$ con todos los otros input token
+
+```python
+query = inputs[1]                            #1
+attn_scores_2 = torch.empty(inputs.shape[0])
+for i, x_i in enumerate(inputs):
+    attn_scores_2[i] = torch.dot(x_i, query)
+print(attn_scores_2)
+
+>> tensor([0.9544, 1.4950, 1.4754, 0.8434, 0.7070, 1.0865])
+```
+
+"Beyond viewing the dot product operation as a mathematical tool that combines two vectors to yield a scalar value, the dot product is a measure of similarity because it quantifies how closely two vectors are aligned: a higher dot product indicates a greater degree of alignment or similarity between the vectors. In the context of self-attention mechanisms, the dot product determines the extent to which each element in a focuses on, or “attends to,” any other element: **the higher the dot product, the higher the similarity and attention score between two elements.**"
+
+> Si bien es mas o menos verdad lo de la cita, hay que tener en cuenta en este momento que dos vectores muy distintos pueden acabar teniendo un producto punto mas grande aunque no sean para nada "similares", porque la magnitud juega un papel crucial. Se que mas adelante se puntualiza esa información, por ahora estamos ante un escenario simplificado
+
+
+En el siguiente paso se normaliza lo que acabamos de calcular, con el objetivo de que los attention weights sumen hasta 1, según el libro ayuda a la estabilidad del entrenamiento
+
+
+![alt text](image-4.png)
+
+```python
+attn_weights_2_tmp = attn_scores_2 / attn_scores_2.sum()
+print("Attention weights:", attn_weights_2_tmp)
+print("Sum:", attn_weights_2_tmp.sum())
+
+>> Attention weights: tensor([0.1455, 0.2278, 0.2249, 0.1285, 0.1077, 0.1656])
+Sum: tensor(1.0000)
+
+# de hecho el autor recomienda usar la **función softmax** para la normalización
+
+def softmax_naive(x):
+    return torch.exp(x) / torch.exp(x).sum(dim=0)
+
+attn_weights_2_naive = softmax_naive(attn_scores_2)
+print("Attention weights:", attn_weights_2_naive)
+print("Sum:", attn_weights_2_naive.sum())
+
+>> Attention weights: tensor([0.1385, 0.2379, 0.2333, 0.1240, 0.1082, 0.1581])
+Sum: tensor(1.)
+```
+
+
