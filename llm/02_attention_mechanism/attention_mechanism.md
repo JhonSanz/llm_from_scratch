@@ -181,5 +181,48 @@ context_vec_2 = attn_weights_2 @ inputs
 > Si lo comparamos con el embedding original de "journey" $x^{(2)} = [0.55, 0.87, 0.66]$, vemos que el context vector se parece bastante porque "journey" y "starts" son los que más pesan. Pero también quedó un poco movido hacia los demás tokens de la frase, y esa es justamente la información de contexto que se le agrega.
 
 
-con esto ya calculamos el **context vector $z^{(2)}$**
+con esto ya calculamos el **context vector $z^{(2)}$**, pero nos conviene generalizar para calcular todos al mismo tiempo, para eso recordemos que los inputs son una matriz y podemos hacer 
 
+```python
+attn_scores = inputs @ inputs.T
+print(attn_scores)
+
+>> tensor([[0.9995, 0.9544, 0.9422, 0.4753, 0.4576, 0.6310],
+        [0.9544, 1.4950, 1.4754, 0.8434, 0.7070, 1.0865],
+        [0.9422, 1.4754, 1.4570, 0.8296, 0.7154, 1.0605],
+        [0.4753, 0.8434, 0.8296, 0.4937, 0.3474, 0.6565],
+        [0.4576, 0.7070, 0.7154, 0.3474, 0.6654, 0.2935],
+        [0.6310, 1.0865, 1.0605, 0.6565, 0.2935, 0.9450]])
+
+
+# y luego le pasamos la softmax
+
+attn_weights = torch.softmax(attn_scores, dim=-1)
+print(attn_weights)
+
+>> tensor([[0.2098, 0.2006, 0.1981, 0.1242, 0.1220, 0.1452],
+        [0.1385, 0.2379, 0.2333, 0.1240, 0.1082, 0.1581],
+        [0.1390, 0.2369, 0.2326, 0.1242, 0.1108, 0.1565],
+        [0.1435, 0.2074, 0.2046, 0.1462, 0.1263, 0.1720],
+        [0.1526, 0.1958, 0.1975, 0.1367, 0.1879, 0.1295],
+        [0.1385, 0.2184, 0.2128, 0.1420, 0.0988, 0.1896]])
+
+# verificamos que cada fila suma 1
+row_2_sum = sum([0.1385, 0.2379, 0.2333, 0.1240, 0.1082, 0.1581])
+print("Row 2 sum:", row_2_sum)
+print("All row sums:", attn_weights.sum(dim=-1))
+
+>> Row 2 sum: 1.0
+All row sums: tensor([1.0000, 1.0000, 1.0000, 1.0000, 1.0000, 1.0000])
+
+# y luego calculamos todos los context vectors
+all_context_vecs = attn_weights @ inputs
+print(all_context_vecs)
+
+>> tensor([[0.4421, 0.5931, 0.5790],
+        [0.4419, 0.6515, 0.5683],
+        [0.4431, 0.6496, 0.5671],
+        [0.4304, 0.6298, 0.5510],
+        [0.4671, 0.5910, 0.5266],
+        [0.4177, 0.6503, 0.5645]])
+```
