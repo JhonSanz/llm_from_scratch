@@ -111,6 +111,75 @@ print("Sum:", attn_weights_2_naive.sum())
 
 >> Attention weights: tensor([0.1385, 0.2379, 0.2333, 0.1240, 0.1082, 0.1581])
 Sum: tensor(1.)
+
+# siempre mejor usar la implementación de pytorch
+attn_weights_2 = torch.softmax(attn_scores_2, dim=0)
+print("Attention weights:", attn_weights_2)
+print("Sum:", attn_weights_2.sum())
+
+>> Attention weights: tensor([0.1385, 0.2379, 0.2333, 0.1240, 0.1082, 0.1581])
+Sum: tensor(1.)
 ```
 
+El softmax asegura siempre un resultado positivo, también hace interpretable como probabilidad o importancia relativa: cuando hay mayor peso indica mayor importancia
+
+Perfecto ahora ya podemos calcular el context vector $z^{(2)}$ multiplicando los **embedded input tokes** $x^{(i)}$ con los correspondientes **attention weights** y después sumando los vectores resultantes 
+
+```python
+query = inputs[1]         #1
+context_vec_2 = torch.zeros(query.shape)
+for i,x_i in enumerate(inputs):
+    context_vec_2 += attn_weights_2[i]*x_i
+print(context_vec_2)
+```
+
+![alt text](image-5.png)
+
+```python
+>> tensor([0.4419, 0.6515, 0.5683])
+```
+
+### Cómo se multiplican los attention weights con los inputs
+
+Cada attention weight es un solo número (un escalar) y cada input $x^{(i)}$ es un vector de 3 dimensiones. Entonces en cada vuelta del ciclo se multiplica el escalar $a_{2i}$ por cada componente del vector $x^{(i)}$. El resultado es un vector del mismo tamaño que $x^{(i)}$ pero "escalado" según qué tanta atención le pone el query a ese token.
+
+Después se suman los 6 vectores escalados, componente por componente, y eso da el context vector:
+
+$$z^{(2)} = \sum_{i=1}^{T} a_{2i} \, x^{(i)} = a_{21}x^{(1)} + a_{22}x^{(2)} + \dots + a_{26}x^{(6)}$$
+
+En otras palabras $z^{(2)}$ es un promedio ponderado de todos los embeddings de la frase. Como los pesos suman 1, el resultado queda en la misma escala que los inputs. Los tokens con más peso (en este caso "journey" y "starts") jalan más el resultado hacia ellos, y los de menos peso ("one", "with") aportan poco.
+
+Lo mismo se puede escribir sin el ciclo como una multiplicación de matrices. El vector de pesos tiene forma `(6,)` y `inputs` tiene forma `(6, 3)`, así que el resultado tiene forma `(3,)`:
+
+```python
+context_vec_2 = attn_weights_2 @ inputs
+```
+
+> **Ejemplo con los números de la frase**
+>
+> Los pesos que calculamos con softmax para el query "journey" son:
+>
+> | token   | $a_{2i}$ | $x^{(i)}$          | $a_{2i} \cdot x^{(i)}$       |
+> |---------|----------|--------------------|------------------------------|
+> | Your    | 0.1385   | [0.43, 0.15, 0.89] | [0.0596, 0.0208, 0.1233]     |
+> | journey | 0.2379   | [0.55, 0.87, 0.66] | [0.1308, 0.2070, 0.1570]     |
+> | starts  | 0.2333   | [0.57, 0.85, 0.64] | [0.1330, 0.1983, 0.1493]     |
+> | with    | 0.1240   | [0.22, 0.58, 0.33] | [0.0273, 0.0719, 0.0409]     |
+> | one     | 0.1082   | [0.77, 0.25, 0.10] | [0.0833, 0.0270, 0.0108]     |
+> | step    | 0.1581   | [0.05, 0.80, 0.55] | [0.0079, 0.1265, 0.0870]     |
+>
+> Por ejemplo para la primera fila se hace $0.1385 \cdot 0.43 = 0.0596$, $0.1385 \cdot 0.15 = 0.0208$ y $0.1385 \cdot 0.89 = 0.1233$.
+>
+> Luego se suman los vectores de la última columna, componente por componente:
+>
+> - primera componente: $0.0596 + 0.1308 + 0.1330 + 0.0273 + 0.0833 + 0.0079 = 0.4419$
+> - segunda componente: $0.0208 + 0.2070 + 0.1983 + 0.0719 + 0.0270 + 0.1265 = 0.6515$
+> - tercera componente: $0.1233 + 0.1570 + 0.1493 + 0.0409 + 0.0108 + 0.0870 = 0.5683$
+>
+> Así que $z^{(2)} = [0.4419, 0.6515, 0.5683]$, que coincide con lo que imprime el código.
+>
+> Si lo comparamos con el embedding original de "journey" $x^{(2)} = [0.55, 0.87, 0.66]$, vemos que el context vector se parece bastante porque "journey" y "starts" son los que más pesan. Pero también quedó un poco movido hacia los demás tokens de la frase, y esa es justamente la información de contexto que se le agrega.
+
+
+con esto ya calculamos el **context vector $z^{(2)}$**
 
