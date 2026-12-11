@@ -272,3 +272,10 @@ La ventaja de separarlos es que ahora hay algo que aprender. En la versión simp
 
 ---
 
+Es importante recordar que **estamos haciendo todo nuestro análisis "parados" en** $x^{(2)}$, entocnes igual que antes se hace el producto punto con los otros vectores para obtener $w_{2i}$  solo que aquí se hizo el paso intermedio de obtener $q, k, v$
+
+![alt text](image-7.png)
+
+Y finalmente normalizamos igual que antes
+
+![alt text](image-8.png)
