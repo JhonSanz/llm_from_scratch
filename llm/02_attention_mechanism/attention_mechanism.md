@@ -226,3 +226,49 @@ print(all_context_vecs)
         [0.4671, 0.5910, 0.5266],
         [0.4177, 0.6503, 0.5645]])
 ```
+
+# Self-attention with trainable weights
+
+Este es el usado en la arquitectura del transformer original, GPT, y otros LLMs populares. Este mecanismo es también llamado **scaled dot-product attention**
+
+Como habíamos comentado vamos "de menos a mas" entonces nos apoyaremos en conceptos que ya vimos: queremos calcular **context vectors** como sumas ponderadas sobre los input vectors, específicos para una entrada determinada
+
+Para eso vamos a introducir tres matrices entrenables $W_q$, $W_k$ y $W_v$, estas se usan para proyectar los embedded input tokens $x^{(i)}$ en **query, key y value vectors**
+
+![alt text](image-6.png)
+
+### Cómo se conecta con la versión simplificada
+
+En la versión simplificada cada embedding $x^{(i)}$ ya cumplía tres papeles a la vez, aunque no les pusimos nombre. Si miramos el código que usamos para calcular $z^{(2)}$
+
+```python
+query = inputs[1]                                  # x^(2) hace de query
+attn_scores_2[i] = torch.dot(x_i, query)           # x^(i) hace de key
+context_vec_2 += attn_weights_2[i] * x_i           # x^(i) hace de value
+```
+
+1. **Query**. Es $x^{(2)}$, el token que pregunta a quién le debe prestar atención.
+2. **Key**. Es cada $x^{(i)}$ dentro del producto punto, el vector contra el que se compara la pregunta.
+3. **Value**. Es cada $x^{(i)}$ en la suma ponderada, el contenido que termina mezclado en el context vector.
+
+En los tres casos se usaba el mismo vector, el embedding original. La versión con pesos entrenables separa esos papeles proyectando cada embedding con una matriz distinta antes de hacer los mismos pasos de siempre
+
+| paso | simplificada | con pesos entrenables |
+|---|---|---|
+| query | $x^{(2)}$ | $q^{(2)} = x^{(2)} W_q$ |
+| keys | $x^{(i)}$ | $k^{(i)} = x^{(i)} W_k$ |
+| values | $x^{(i)}$ | $v^{(i)} = x^{(i)} W_v$ |
+| attention scores | $\omega_{2i} = x^{(2)} \cdot x^{(i)}$ | $\omega_{2i} = q^{(2)} \cdot k^{(i)}$ |
+| attention weights | softmax($\omega_2$) | softmax($\omega_2 / \sqrt{d_k}$) |
+| context vector | $z^{(2)} = \sum a_{2i}\, x^{(i)}$ | $z^{(2)} = \sum a_{2i}\, v^{(i)}$ |
+
+La receta sigue siendo producto punto, después softmax y después suma ponderada. Si $W_q$, $W_k$ y $W_v$ fueran la matriz identidad (y quitáramos el $\sqrt{d_k}$) volveríamos exactamente a la versión simplificada.
+
+La ventaja de separarlos es que ahora hay algo que aprender. En la versión simplificada la atención quedaba fija por los embeddings. Con las matrices el modelo aprende tres cosas por separado
+
+- $W_q$ define qué busca cada token. Por ejemplo "journey" podría aprender a buscar su verbo.
+- $W_k$ define cómo se presenta cada token para que lo encuentren. "starts" podría anunciarse como verbo.
+- $W_v$ define qué información entrega un token cuando alguien lo atiende, que puede ser distinta de la que usa para que lo encuentren.
+
+---
+
