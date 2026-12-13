@@ -423,3 +423,79 @@ El resultado es que $z^{(2)}$ es una versión de "journey" enriquecida con su co
 Ojo con algo: el modelo se entrena para predecir la siguiente palabra, entonces las matrices se ajustan para que los context vectors sirvan para eso. La atención termina yendo a los tokens que son **relevantes** para entender "journey" en la frase, que no tienen por qué ser palabras de significado parecido. "Your" dice de quién es el viaje y "starts" dice qué le pasa, y ninguna de las dos es sinónimo de "journey"
 
 > En este ejemplo los pesos salen de `torch.rand`, así que todavía no significan nada. Que "journey" (0.23) y "starts" (0.22) tengan más peso es casualidad, pasa porque sus embeddings son casi iguales
+
+
+# Hiding future words with causal attention
+
+Para muchas tareas de LLM querrás que el mecanismo de self-attention considere solo los tokens previos a la posicion actual en la secuencia, para predecir el siguiente token en la secuencia, como es el caso del lenguaje humano. Esto es también conocido como **masked attention** 
+### Cuándo conviene la máscara y cuándo no
+
+La pregunta natural es en qué caso sirve la matriz completa sin máscara. La respuesta depende de si el modelo tiene que **generar** texto o **entender** un texto que ya existe
+
+**Por qué existe la máscara.** GPT se entrena para predecir el siguiente token y en el entrenamiento todas las posiciones se predicen en paralelo. Con "Your journey starts" la posición de "journey" tiene que predecir "starts", si la atención pudiera ver "starts" el modelo haría trampa y copiaría la respuesta. Además cuando el modelo genera texto las palabras futuras todavía no existen, entonces tiene que entrenarse sin verlas
+
+**Cuándo no hace falta.** Si el texto completo ya está disponible y no hay que generar nada, ver todo es una ventaja porque el significado de una palabra muchas veces depende de lo que viene después
+
+> "Fui al **banco** a sentarme junto al río"
+>
+> Con atención causal el context vector de "banco" solo conoce "Fui al" y no puede saber si es un banco de dinero o uno para sentarse. Con atención completa "banco" atiende también a "sentarme" y "río" y se resuelve la ambigüedad
+
+Esa es la idea de los **modelos encoder** como BERT (2018), que usan la atención de la sección anterior sin máscara. Se entrenan con otra tarea llamada *masked language modeling*, que consiste en tapar palabras al azar y adivinarlas usando el contexto de ambos lados (como llenar espacios en blanco). Ahí no hay trampa posible porque la palabra tapada no está en la entrada
+
+Algunos casos donde se usa atención completa
+
+- **Clasificación de texto**. Decidir si una reseña es positiva o negativa, o si un correo es spam.
+- **Extracción de entidades**. Marcar qué palabras son nombres, fechas o lugares.
+- **Embeddings para búsqueda y RAG**. Convertir un documento en un vector para encontrar textos parecidos, los modelos de embeddings suelen ser encoders bidireccionales.
+- **Traducción en el transformer original**. El *encoder* lee la frase de origen completa sin máscara y el *decoder* genera la traducción con máscara causal, las dos versiones conviven en el mismo modelo.
+- **Fuera del texto**. En los Vision Transformers los parches de una imagen se atienden todos entre sí porque una imagen no tiene "antes" y "después". El encoder de audio de Whisper también ve todo el audio.
+
+| ¿qué hace el modelo? | atención | ejemplo |
+|---|---|---|
+| genera texto token por token | causal (con máscara) | GPT, el modelo de este libro |
+| entiende un texto que ya existe | completa (sin máscara) | BERT, modelos de embeddings |
+| entiende una entrada y genera una salida | completa en la entrada, causal en la salida | transformer original, T5 |
+
+Los LLMs actuales (GPT, Claude, Llama) son solo decoder con máscara causal porque su tarea principal es generar. La máscara les cuesta algo de comprensión en las primeras palabras, pero al generar el token nuevo sí ve todo lo anterior, entonces cuando importa entender una frase completa el modelo ya la tiene toda atrás
+
+![alt text](image-10.png)
+
+![alt text](image-11.png)
+
+como se ve en la imagen la idea es generar una máscara con $1$ sobre y debajo de la gran diagonal y el resto en ceros, luego se hace una multiplicación elemento a elemento (también se llama producto de Hadamard) 
+
+```python
+masked_simple = attn_weights*mask_simple
+print(masked_simple)
+
+>> 
+tensor([[0.1921, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000],
+        [0.2041, 0.1659, 0.0000, 0.0000, 0.0000, 0.0000],
+        [0.2036, 0.1659, 0.1662, 0.0000, 0.0000, 0.0000],
+        [0.1869, 0.1667, 0.1668, 0.1571, 0.0000, 0.0000],
+        [0.1830, 0.1669, 0.1670, 0.1588, 0.1658, 0.0000],
+        [0.1935, 0.1663, 0.1666, 0.1542, 0.1666, 0.1529]],
+       grad_fn=<MulBackward0>)
+
+
+# The third step is to renormalize the attention weights to sum up to 1 again in each row. We can achieve this by dividing each element in each row by the sum in each row:
+
+row_sums = masked_simple.sum(dim=-1, keepdim=True)
+masked_simple_norm = masked_simple / row_sums
+print(masked_simple_norm)
+
+>>
+tensor([[1.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000],
+        [0.5517, 0.4483, 0.0000, 0.0000, 0.0000, 0.0000],
+        [0.3800, 0.3097, 0.3103, 0.0000, 0.0000, 0.0000],
+        [0.2758, 0.2460, 0.2462, 0.2319, 0.0000, 0.0000],
+        [0.2175, 0.1983, 0.1984, 0.1888, 0.1971, 0.0000],
+        [0.1935, 0.1663, 0.1666, 0.1542, 0.1666, 0.1529]],
+       grad_fn=<DivBackward0>)
+```
+
+![alt text](image-12.png)
+
+un buen truco para ahorranos todo esto es cambiar los $0$ por $-\infty$ de esa manera la función softmax lo hará cero por la exponencial que está en la función
+
+# Masking additional attention weights with dropout
