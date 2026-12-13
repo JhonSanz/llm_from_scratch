@@ -1,4 +1,4 @@
-Attention is all you neeeed
+Attention is all you need
 
 # Attention mechanism
 
@@ -8,7 +8,7 @@ Para ver esto analicemos los modelos pre-LLM que no contaban con mecanismo de at
 
 ![alt text](image.png)
 
-vemos que para traducir corretamente esa frase de Alemán a Inglés es necesario entender el contexto y la alineación gramatical
+vemos que para traducir correctamente esa frase de Alemán a Inglés es necesario entender el contexto y la alineación gramatical
 
 Existen redes usadas con encoder-decoder para tratar este problema llamadas RNN. "While we don’t need to know the inner workings of these encoder–decoder RNNs, the key idea here is that the encoder part processes the entire input text into a hidden state (memory cell). The decoder then takes in this hidden state to produce the output. You can think of this hidden state as an embedding"
 
@@ -36,15 +36,15 @@ vemos que aqui se introduce un nuevo elemento llamado **context vector**, el obj
 
 "The goal of self-attention is to compute a context vector for each input element that combines information from all other input elements. In this example, we compute the context vector $z^{(2)}$. The importance or contribution of each input element for computing $z^{(2)}$ is determined by the attention weights $a_{21}$ to $a_{2T}$. When computing $z^{(2)}$, the attention weights are calculated with respect to input element $x^{(2)}$ and all other inputs."
 
-La frase completa es `x = "You journey starts with one step"`
+La frase completa es `x = "Your journey starts with one step"`
 
-cada elemento de la secuencia $x^{(T)}$ corresponde a un d-dimentional embedding vector representando un token específico.
+cada elemento de la secuencia $x^{(i)}$ corresponde a un d-dimentional embedding vector representando un token específico.
 
-> En self-attention nuestro objetivo es calcular los **Context vectors** $z^i$ para cada elemento $x^T$ de la secuencia de entrada 
+> En self-attention nuestro objetivo es calcular los **Context vectors** $z^{(i)}$ para cada elemento $x^{(i)}$ de la secuencia de entrada 
 >
 > El **Context vectors** puede entenderse como un embedding vector enriquecido
 
-Concentrémonos en el elmento de entrada $x^{(2)}$ el cual corresponde con "journey", y su correspondiente context vector $z^{(2)}$. Ese enhanced context vector $z^{(2)}$ es un embedding que contiene información acerca de $x^{(2)}$ y todos los otros input elements $x^{(1)}$ to $x^{(T)}$
+Concentrémonos en el elemento de entrada $x^{(2)}$ el cual corresponde con "journey", y su correspondiente context vector $z^{(2)}$. Ese enhanced context vector $z^{(2)}$ es un embedding que contiene información acerca de $x^{(2)}$ y todos los otros input elements $x^{(1)}$ to $x^{(T)}$
 
 "Context vectors play a crucial role in self-attention. Their purpose is to create enriched representations of each element in an input sequence (like a sentence) by incorporating information from all other elements in the sequence. This is essential in LLMs, which need to understand the relationship and relevance of words in a sentence to each other."
 
@@ -123,7 +123,7 @@ Sum: tensor(1.)
 
 El softmax asegura siempre un resultado positivo, también hace interpretable como probabilidad o importancia relativa: cuando hay mayor peso indica mayor importancia
 
-Perfecto ahora ya podemos calcular el context vector $z^{(2)}$ multiplicando los **embedded input tokes** $x^{(i)}$ con los correspondientes **attention weights** y después sumando los vectores resultantes 
+Perfecto ahora ya podemos calcular el context vector $z^{(2)}$ multiplicando los **embedded input tokens** $x^{(i)}$ con los correspondientes **attention weights** y después sumando los vectores resultantes 
 
 ```python
 query = inputs[1]         #1
@@ -262,7 +262,7 @@ En los tres casos se usaba el mismo vector, el embedding original. La versión c
 | attention weights | softmax($\omega_2$) | softmax($\omega_2 / \sqrt{d_k}$) |
 | context vector | $z^{(2)} = \sum a_{2i}\, x^{(i)}$ | $z^{(2)} = \sum a_{2i}\, v^{(i)}$ |
 
-La receta sigue siendo producto punto, después softmax y después suma ponderada. Si $W_q$, $W_k$ y $W_v$ fueran la matriz identidad (y quitáramos el $\sqrt{d_k}$) volveríamos exactamente a la versión simplificada.
+La receta sigue siendo producto punto, después softmax y después suma ponderada. Si $W_q$, $W_k$ y $W_v$ fueran la matriz identidad (eso solo se puede con `d_out = 3`, porque una matriz de 3×2 no puede ser la identidad) y quitáramos el $\sqrt{d_k}$ volveríamos exactamente a la versión simplificada.
 
 La ventaja de separarlos es que ahora hay algo que aprender. En la versión simplificada la atención quedaba fija por los embeddings. Con las matrices el modelo aprende tres cosas por separado
 
@@ -270,35 +270,139 @@ La ventaja de separarlos es que ahora hay algo que aprender. En la versión simp
 - $W_k$ define cómo se presenta cada token para que lo encuentren. "starts" podría anunciarse como verbo.
 - $W_v$ define qué información entrega un token cuando alguien lo atiende, que puede ser distinta de la que usa para que lo encuentren.
 
+### Por qué las matrices son de 3×2
+
+Cada $W$ tiene forma `[d_in, d_out]`, y cada dimensión sale de algo distinto.
+
+**Las 3 filas las impone el embedding.** Cada embedding tiene 3 números (`d_in = 3`). Para multiplicar `x @ W` las columnas de $x$ tienen que coincidir con las filas de $W$ (las dimensiones de adentro)
+
+```
+x⁽²⁾   @   W_q    =   q⁽²⁾
+[1×3]     [3×2]      [1×2]
+   └──3──┘
+```
+
+Este número no se elige. Si los embeddings fueran de 768, $W$ tendría 768 filas.
+
+**Las 2 columnas son una elección de diseño** (`d_out = 2`). Cada columna de $W$ produce un número del resultado, la primera columna de $W_q$ da $q_1 = 0.4306$ y la segunda da $q_2 = 1.4551$. El libro usa 2 para que haya pocos números y se puedan seguir a mano. En GPT `d_in` y `d_out` suelen ser iguales (por ejemplo 768 → 768). Que aquí sean distintos muestra que $W$ puede cambiar el tamaño del vector.
+
+Hay dos consecuencias que conviene tener presentes
+
+- $W_q$ y $W_k$ tienen que compartir `d_out`, porque después se hace el producto punto $q \cdot k$ y los dos vectores deben ser del mismo tamaño. $W_v$ podría usar otro tamaño, aunque en la práctica se usa el mismo.
+- El context vector queda con el tamaño de los values. Por eso aquí $z^{(2)} = [0.3061, 0.8210]$ tiene 2 números, mientras que en la versión simplificada era $[0.4419, 0.6515, 0.5683]$, de 3, porque ahí se promediaban los embeddings originales.
+
 ---
 
-Es importante recordar que **estamos haciendo todo nuestro análisis "parados" en** $x^{(2)}$, entocnes igual que antes se hace el producto punto con los otros vectores para obtener $w_{2i}$  solo que aquí se hizo el paso intermedio de obtener $q, k, v$
+Es importante recordar que **estamos haciendo todo nuestro análisis "parados" en** $x^{(2)}$, entonces igual que antes se hace el producto punto con los otros vectores para obtener $\omega_{2i}$, solo que aquí se hizo el paso intermedio de obtener $q, k, v$
 
 ![alt text](image-7.png)
 
-Y finalmente normalizamos igual que antes
+Y finalmente normalizamos igual que antes, solo que ahora antes del softmax dividimos los scores por $\sqrt{d_k}$ (la dimensión de las keys, aquí $\sqrt{2} \approx 1.414$)
 
 ![alt text](image-8.png)
+
+De ahí viene el nombre **scaled** dot-product attention. Esto conecta con lo que decía arriba de la magnitud en el producto punto. Entre más dimensiones tengan $q$ y $k$ más términos se suman, y los scores salen más grandes. Con scores muy grandes el softmax le da casi todo el peso a un solo token (se satura) y los gradientes se vuelven diminutos, lo que frena el entrenamiento. Dividir por $\sqrt{d_k}$ mantiene los scores en un rango razonable sin importar el tamaño de los vectores
 
 podemos igual que antes compactar las operaciones usando matrices
 
 ```python
-x_2 = inputs[1] #1
-d_in = inputs.shape[1] #2
-d_out = 2 #3
+# Objetivo: calcular SOLO el context vector z^(2) (el de "journey")
 
-# temrinar de poner el codigo ....
+x_2 = inputs[1]          # embedding de "journey" (2do token), forma [3]
+d_in = inputs.shape[1]   # dimensión de cada embedding de entrada = 3
+d_out = 2                # dimensión a la que proyectamos q, k, v = 2
+
+# Matrices de pesos W_q, W_k, W_v, cada una de forma [d_in, d_out] = [3, 2]
+# Se inicializan al azar; en un modelo real se aprenden en el entrenamiento.
+# requires_grad=False solo porque aquí no vamos a entrenar.
+torch.manual_seed(123)
+W_query = torch.nn.Parameter(torch.rand(d_in, d_out), requires_grad=False)
+W_key   = torch.nn.Parameter(torch.rand(d_in, d_out), requires_grad=False)
+W_value = torch.nn.Parameter(torch.rand(d_in, d_out), requires_grad=False)
+
+# Proyectamos "journey" en sus tres papeles. [3] @ [3, 2] -> [2]
+query_2 = x_2 @ W_query  # q^(2): lo que "journey" busca en los demás tokens
+key_2 = x_2 @ W_key      # k^(2): no se usa más adelante, es la fila 1 de keys
+value_2 = x_2 @ W_value  # v^(2): no se usa más adelante, es la fila 1 de values
+print(query_2)
+
+>> tensor([0.4306, 1.4551])
+
+# Keys y values de TODOS los tokens, porque q^(2) se compara contra
+# cada key y z^(2) mezcla los values de todos. [6, 3] @ [3, 2] -> [6, 2]
+keys = inputs @ W_key       # fila i = k^(i)
+values = inputs @ W_value   # fila i = v^(i)
+print("keys.shape:", keys.shape)
+print("values.shape:", values.shape)
+
+>> keys.shape: torch.Size([6, 2])
+>> values.shape: torch.Size([6, 2])
+
+# Ejemplo de UN solo attention score: ω_22 = q^(2) · k^(2)
+keys_2 = keys[1]                      # key de "journey"
+attn_score_22 = query_2.dot(keys_2)   # producto punto -> escalar
+print(attn_score_22)
+
+> tensor(1.8524)
+
+# Los 6 scores de una vez: ω_21 ... ω_26
+# [2] @ [2, 6] -> [6]; cada posición es q^(2) · k^(i)
+attn_scores_2 = query_2 @ keys.T
+print(attn_scores_2)   # el 2do valor es el mismo 1.8524 de arriba
+
+> tensor([1.2705, 1.8524, 1.8111, 1.0795, 0.5577, 1.5440])
+
+# Scores -> attention weights a_21 ... a_26
+d_k = keys.shape[-1]   # dimensión de las keys = 2
+# Se divide por sqrt(d_k) para que los scores no sean muy grandes
+# (si lo fueran, softmax se satura y los gradientes se vuelven diminutos).
+# softmax hace que los pesos sean positivos y sumen 1.
+attn_weights_2 = torch.softmax(attn_scores_2 / d_k**0.5, dim=-1)
+print(attn_weights_2)
+
+> tensor([0.1500, 0.2264, 0.2199, 0.1311, 0.0906, 0.1820])
+
+# Context vector: promedio ponderado de los values
+# z^(2) = a_21 v^(1) + a_22 v^(2) + ... + a_26 v^(6)
+# [6] @ [6, 2] -> [2]
+context_vec_2 = attn_weights_2 @ values
+print(context_vec_2)
+
+> tensor([0.3061, 0.8210]) 
 ```
 
-> copiar la figura 3.17
+![alt text](image-9.png)
 
 Similar to when we computed the context vector as a weighted sum over the input vectors, we now compute the context vector as a weighted sum over the value vectors. Here, the attention weights serve as a weighting factor that weighs the respective importance of each value vector. Also as before, we can use matrix multiplication to obtain the output in one step:
 
-> ver la figura 3.18 y la explicacion 
+igual que en la versión simplificada podemos calcular todos los context vectors al mismo tiempo, solo hay que usar las queries de todos los tokens en lugar de solo `query_2`
 
-> despues el autor continua con la explicacion del codigo en una seccion entera, solo copiar en resultado final y una breve explicacion
+```python
+queries = inputs @ W_query               # [6, 3] @ [3, 2] -> [6, 2]
+attn_scores = queries @ keys.T           # [6, 2] @ [2, 6] -> [6, 6]
+attn_weights = torch.softmax(attn_scores / d_k**0.5, dim=-1)   # softmax por fila
+context_vecs = attn_weights @ values     # [6, 6] @ [6, 2] -> [6, 2]
 
-# Hidding future words with casual attentio
+print(context_vecs.shape)
+print(context_vecs[1])   # la fila de "journey"
 
+>> torch.Size([6, 2])
+>> tensor([0.3061, 0.8210])
+```
 
+la fila $i$ de `attn_scores` tiene los scores del token $i$ contra todos los demás, y la fila 2 es exactamente el `attn_scores_2` que calculamos arriba. Por eso la fila 2 de `context_vecs` es $z^{(2)}$
 
+### Qué cambia con el entrenamiento
+
+Durante el entrenamiento se ajustan las tres matrices a la vez
+
+- $W_q$ y $W_k$ cambian los attention weights, es decir, a quién atiende "journey".
+- $W_v$ cambia qué información entrega cada token cuando lo atienden.
+
+En el gráfico de los values eso significa que se mueven dos cosas. Cambian los pesos que deciden dónde cae $z^{(2)}$ entre los puntos, y también se mueven los propios puntos $v^{(i)}$.
+
+El resultado es que $z^{(2)}$ es una versión de "journey" enriquecida con su contexto. En otra frase, como "the journey was cancelled", la misma palabra tendría otro context vector porque los tokens a su alrededor son distintos. El embedding de entrada de "journey" es siempre el mismo, y el context vector cambia según la frase.
+
+Ojo con algo: el modelo se entrena para predecir la siguiente palabra, entonces las matrices se ajustan para que los context vectors sirvan para eso. La atención termina yendo a los tokens que son **relevantes** para entender "journey" en la frase, que no tienen por qué ser palabras de significado parecido. "Your" dice de quién es el viaje y "starts" dice qué le pasa, y ninguna de las dos es sinónimo de "journey"
+
+> En este ejemplo los pesos salen de `torch.rand`, así que todavía no significan nada. Que "journey" (0.23) y "starts" (0.22) tengan más peso es casualidad, pasa porque sus embeddings son casi iguales

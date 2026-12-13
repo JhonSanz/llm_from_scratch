@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Self-attention paso a paso</title>
+<meta name="claude:search" content="Animación interactiva del mecanismo de self-attention con pesos entrenables, paso a paso. Muestra las matrices X, W_q, W_k y W_v, cómo se multiplican celda por celda para obtener query, keys y values, los attention scores, el softmax escalado y el context vector final. Tiene controles de reproducir, pausa, avanzar y retroceder, como un explicador visual de transformers.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--ink:light-dark(#1a1817,#f4e8e3);--mute:light-dark(#6b5a55,#b9a7a0);--card:light-dark(#fff6f3,#271d19);--line:light-dark(#e9c3b8,#4a3830);--q:light-dark(#990f3d,#f06a8f);--k:light-dark(#0d7680,#4fc1ca);--v:light-dark(#8a5a00,#e3b04b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+.band{padding-left:max(4vw,16px);padding-right:max(4vw,16px)}
+header{padding-top:clamp(20px,3vw,40px);max-width:1240px;margin:auto}
+h1{font-weight:800;font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0 0 8px}
+header p{margin:0;max-width:68ch;color:var(--mute)}
+.scroll{overflow-x:auto}
+nav{display:flex;gap:6px;max-width:1240px;margin:18px auto 0;padding-bottom:6px}
+nav button{flex:none;font:600 14px "Libre Franklin",sans-serif;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;padding:0 14px;min-height:44px;cursor:pointer}
+nav button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+nav button.done{border-color:var(--ink)}
+main{display:grid;gap:20px;max-width:1240px;margin:14px auto 40px}
+@media(min-width:960px){main{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr)}}
+.stage{background:var(--card);border-radius:14px;padding:clamp(14px,2.4vw,28px);min-height:440px;display:flex;flex-direction:column;gap:16px}
+#view{flex:1;display:flex;flex-direction:column;gap:16px;justify-content:center}
+.eq{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;justify-content:center}
+.op{font:800 26px "Libre Franklin",sans-serif;color:var(--mute)}
+figure{margin:0;--c:var(--ink);display:flex;flex-direction:column;align-items:center;gap:6px}
+figure.q{--c:var(--q)}figure.k{--c:var(--k)}figure.v{--c:var(--v)}
+figcaption{font-weight:800;color:var(--c);font-size:17px}
+figcaption span{font-weight:400;color:var(--mute);font-size:13px;margin-left:4px}
+.g{display:grid;grid-template-columns:auto repeat(var(--n),auto);align-items:center}
+.g .rl{font-size:13px;color:var(--mute);padding-right:8px;text-align:right}
+.g .cl{font-size:13px;color:var(--mute);text-align:center;padding:0 4px 2px}
+.br{display:contents}
+.cell{font:15px "JetBrains Mono",monospace;font-variant-numeric:tabular-nums;padding:5px 8px;text-align:center;border-top:1px solid transparent;transition:background .25s,color .25s}
+.g .cell.l{border-left:2px solid var(--c)}.g .cell.r{border-right:2px solid var(--c)}
+.cell.e{color:var(--line)}
+.cell.hl{background:color-mix(in srgb,var(--c) 18%,transparent)}
+.cell.hit{background:var(--c);color:var(--card);font-weight:600}
+.cell.pop{animation:pop .45s ease-out}
+@keyframes pop{0%{transform:scale(1.5)}100%{transform:scale(1)}}
+.calc{font:15px/1.9 "JetBrains Mono",monospace;text-align:center;margin:0;min-height:2em}
+.calc b{font-weight:600}.calc .a{color:var(--ca)}.calc .b{color:var(--cb)}.calc .r{background:var(--cr);color:var(--card);padding:1px 6px;border-radius:4px}
+.hint{color:var(--mute);font-family:"Libre Franklin",sans-serif}
+.ctrl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctrl button,.ctrl select{font:600 16px "Libre Franklin",sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+.ctrl #play{background:var(--q);border-color:var(--q);color:#fff;min-width:130px}
+.ctrl #pos{margin-left:auto;color:var(--mute);font-size:14px}
+button:focus-visible,select:focus-visible{outline:3px solid var(--k);outline-offset:2px}
+aside h2{font-size:26px;line-height:1.1;margin:4px 0 10px}
+aside p{margin:0 0 14px;max-width:62ch}
+aside .n{color:var(--q);font-weight:800}
+pre{overflow-x:auto;background:var(--card);border-radius:10px;padding:14px;font:13.5px/1.6 "JetBrains Mono",monospace;margin:0}
+.sm{display:grid;grid-template-columns:auto repeat(6,minmax(0,1fr));gap:4px 10px;font:14px "JetBrains Mono",monospace;align-items:center}
+.sm .h{font:600 13px "Libre Franklin",sans-serif;color:var(--mute)}
+.sm .t{font-family:"Libre Franklin",sans-serif;color:var(--mute);font-size:14px}
+.sm .x{color:var(--line)}
+.sm .bar{height:12px;background:var(--q);border-radius:3px;transition:width .5s}
+.sm .k1{color:var(--k)}.sm .q1{color:var(--q);font-weight:600}
+svg text{font:13px "Libre Franklin",sans-serif}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center}
+.flow div{border:2px solid var(--c,var(--ink));border-radius:10px;padding:8px 12px;text-align:center;font-weight:600}
+.flow small{display:block;font-weight:400;color:var(--mute);font-size:13px}
+.flow i{font-style:normal;color:var(--mute);font-weight:800}
+.shp{display:flex;flex-wrap:wrap;gap:8px 12px;justify-content:center;align-items:baseline;font:600 19px "JetBrains Mono",monospace}
+.shp em{font-style:normal;color:var(--mute);font-weight:400}
+.shp u{text-decoration:none;padding:0 6px;border-radius:4px;background:var(--c);color:var(--card)}
+.why{margin:0 auto;max-width:60ch;padding-left:1.2em;font-size:15px}
+.why li{margin-bottom:4px}
+.fn rect{fill:var(--bg);stroke:var(--c);stroke-width:1.5;transition:fill .3s}
+.fn text{fill:var(--ink);text-anchor:middle}
+.fn .t{font:600 14px "Libre Franklin",sans-serif}.fn .s{font:12px "JetBrains Mono",monospace;fill:var(--mute)}
+.fn.on rect{fill:var(--c);fill-opacity:.2;stroke-width:3}
+.fn,.fe{transition:opacity .3s}.dim{opacity:.22}
+.fe{fill:none;stroke:var(--mute);stroke-width:1.5}.fe.on{stroke:var(--ink);stroke-width:2.5}
+@media(prefers-reduced-motion:reduce){.cell.pop{animation:none}*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band">
+<h1>Self-attention paso a paso</h1>
+<p>Cómo se calcula el context vector z⁽²⁾ de «journey» con W_q, W_k y W_v. Los números son los mismos de tus notas (semilla 123), así que puedes comparar cada valor con lo que imprime el código.</p>
+</header>
+<nav id="steps" class="scroll band" aria-label="Pasos"></nav>
+<main class="band">
+<section class="stage">
+<div id="view"></div>
+<div class="ctrl">
+<button id="prev" aria-label="Retroceder">◀ Atrás</button>
+<button id="play">Reproducir</button>
+<button id="next" aria-label="Avanzar">Adelante ▶</button>
+<select id="speed" aria-label="Velocidad"><option value="1600">Lento</option><option value="900" selected>Normal</option><option value="400">Rápido</option></select>
+<span id="pos"></span>
+</div>
+</section>
+<aside>
+<h2 id="st"></h2>
+<p id="sx"></p>
+<pre id="sc"></pre>
+</aside>
+</main>
+<script>
+{
+const X=[[0.43,0.15,0.89],[0.55,0.87,0.66],[0.57,0.85,0.64],[0.22,0.58,0.33],[0.77,0.25,0.10],[0.05,0.80,0.55]];
+const tok=['Your','journey','starts','with','one','step'];
+const Wq=[[0.2961,0.5166],[0.2517,0.6886],[0.0740,0.8665]];
+const Wk=[[0.1366,0.1025],[0.1841,0.7264],[0.3153,0.6871]];
+const Wv=[[0.0756,0.1966],[0.3164,0.4017],[0.1186,0.8274]];
+const mm=(A,B)=>A.map(r=>B[0].map((_,j)=>r.reduce((s,x,k)=>s+x*B[k][j],0)));
+const tr=A=>A[0].map((_,j)=>A.map(r=>r[j]));
+const x2=[X[1]],q=mm(x2,Wq),K=mm(X,Wk),V=mm(X,Wv),KT=tr(K),w=mm(q,KT);
+const sc=w[0].map(x=>x/Math.SQRT2),ex=sc.map(Math.exp),se=ex.reduce((a,b)=>a+b),a=[ex.map(x=>x/se)],z=mm(a,V);
+const f=(x,d)=>x.toFixed(d);
+const css=c=>`var(--${c})`;
+
+function mat(o){
+  const {d,name,c='',rl,cl,dec=4,show=()=>true,hr=-1,hc=-1,hit,pop}=o, n=d[0].length;
+  let h=`<div class="g" style="--n:${n}">`;
+  if(cl) h+='<span></span>'+cl.map(x=>`<span class="cl">${x}</span>`).join('');
+  d.forEach((row,i)=>{
+    h+=`<span class="rl">${rl?rl[i]:''}</span>`;
+    row.forEach((x,j)=>{
+      const s=show(i,j), cls=['cell',j==0?'l':'',j==n-1?'r':'',s?'':'e',
+        hit&&hit[0]==i&&hit[1]==j?'hit':(i==hr||j==hc?'hl':''),pop&&pop[0]==i&&pop[1]==j?'pop':''].join(' ');
+      h+=`<span class="${cls}">${s?f(x,dec):'·'}</span>`;
+    });
+  });
+  return `<figure class="${c}"><figcaption>${name}<span>${d.length}×${n}</span></figcaption>${h}</div></figure>`;
+}
+
+// animación genérica de A @ B = R, una celda por tick
+function mul(t,o){
+  const {A,B,an,bn,rn,ca,cb,cr,ra,ka,kb,da=4,db=4}=o, R=mm(A,B), cols=R[0].length, cur=t-1;
+  const i=cur>=0?Math.floor(cur/cols):-1, j=cur>=0?cur%cols:-1;
+  const eq=`<div class="eq">${mat({d:A,name:an,c:ca,rl:ra,cl:ka,dec:da,hr:i})}<span class="op">@</span>${mat({d:B,name:bn,c:cb,cl:kb,dec:db,hc:j})}<span class="op">=</span>${mat({d:R,name:rn,c:cr,rl:ra,cl:kb,show:(r,c)=>r*cols+c<t,hit:i>=0?[i,j]:null,pop:i>=0?[i,j]:null})}</div>`;
+  let calc='<span class="hint">Cada celda del resultado = fila de la izquierda · columna de la derecha (multiplicar elemento a elemento y sumar)</span>';
+  if(cur>=0){
+    const terms=A[i].map((x,k)=>`<b class="a">${f(x,da)}</b>×<b class="b">${f(B[k][j],db)}</b>`).join(' + ');
+    calc=`${terms} = <b class="r">${f(R[i][j],4)}</b>`;
+    if(o.note)calc+=`<br><span class="hint">${o.note(i,j)}</span>`;
+  }
+  return eq+`<p class="calc" style="--ca:${css(ca||'ink')};--cb:${css(cb||'ink')};--cr:${css(cr||'ink')}">${calc}</p>`;
+}
+
+function plot(){
+  const W=480,H=300,L=46,R=150,T=30,B=40;
+  const xs=V.map(v=>v[0]).concat(z[0][0]),ys=V.map(v=>v[1]).concat(z[0][1]);
+  const x0=Math.min(...xs)-.03,x1=Math.max(...xs)+.03,y0=Math.min(...ys)-.06,y1=Math.max(...ys)+.06;
+  const X_=x=>L+(x-x0)/(x1-x0)*(W-L-R),Y_=y=>H-B-(y-y0)/(y1-y0)*(H-T-B);
+  const zx=X_(z[0][0]),zy=Y_(z[0][1]);
+  // posición de cada etiqueta [dx, dy, anchor] para que no se encimen
+  const lab=[[-12,-12,'end'],[14,-8,'start'],[14,12,'start'],[12,4,'start'],[12,4,'start'],[14,4,'start']];
+  let s=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:560px;margin:auto;display:block;font-size:11px" role="img" aria-label="Values en el plano y el context vector z2">`;
+  s+=`<line x1="${L}" y1="${H-B}" x2="${W-R+60}" y2="${H-B}" stroke="var(--line)"/><line x1="${L}" y1="${T-10}" x2="${L}" y2="${H-B}" stroke="var(--line)"/>`;
+  s+=`<text x="${W-R+60}" y="${H-B+18}" text-anchor="end" fill="var(--mute)" style="font-size:11px">1er número del value →</text><text x="${L-8}" y="${T-14}" fill="var(--mute)" style="font-size:11px">↑ 2do número</text>`;
+  V.forEach((v,i)=>{s+=`<line x1="${zx}" y1="${zy}" x2="${X_(v[0])}" y2="${Y_(v[1])}" stroke="var(--q)" stroke-opacity=".45" stroke-width="${1+a[0][i]*16}"/>`});
+  V.forEach((v,i)=>{const x=X_(v[0]),y=Y_(v[1]),[dx,dy,an]=lab[i];s+=`<circle cx="${x}" cy="${y}" r="${3+a[0][i]*22}" fill="var(--v)" fill-opacity=".8"/><text x="${x+dx}" y="${y+dy}" text-anchor="${an}" fill="var(--ink)" style="font-size:11px">v⁽${'¹²³⁴⁵⁶'[i]}⁾ ${tok[i]} · ${f(a[0][i],2)}</text>`});
+  s+=`<rect x="${zx-6}" y="${zy-6}" width="12" height="12" transform="rotate(45 ${zx} ${zy})" fill="var(--q)"/><text x="${zx-12}" y="${zy+4}" text-anchor="end" font-weight="800" fill="var(--q)" style="font-size:12px">z⁽²⁾ [${f(z[0][0],2)}, ${f(z[0][1],2)}]</text></svg>`;
+  return s;
+}
+
+// x [1×3] @ W [3×2] = q [1×2]; foco 'in' resalta los 3, 'out' resalta los 2
+function shapes(fo){
+  const u=(x,on,c)=>on?`<u style="--c:var(--${c})">${x}</u>`:x;
+  const i=fo=='in',o=fo=='out';
+  return `<div class="shp"><span>x⁽²⁾ <em>[1×${u(3,i,'k')}]</em></span><span>@</span><span>W_q <em>[${u(3,i,'k')}×${u(2,o,'q')}]</em></span><span>=</span><span>q⁽²⁾ <em>[1×${u(2,o,'q')}]</em></span></div>`;
+}
+
+// diagrama de flujo: nodos [id, cx, cy, título, detalle, color, etapa]
+const FN=[['x',280,40,'x⁽²⁾ y X','embeddings · 6×3','ink',1],
+ ['q',95,140,'q⁽²⁾ = x⁽²⁾ @ W_q','1×2','q',2],['k',280,140,'K = X @ W_k','6×2','k',2],['v',465,140,'V = X @ W_v','6×2','v',2],
+ ['w',187,240,'ω₂ = q⁽²⁾ @ Kᵀ','1×6 · scores','k',3],['s',187,330,'ω₂ / √d_k','÷ 1.414','ink',4],
+ ['a',187,420,'a₂ = softmax(·)','1×6 · suman 1','q',5],['z',330,515,'z⁽²⁾ = a₂ @ V','[0.3061, 0.8210]','q',6]];
+const FE=[['x','q'],['x','k'],['x','v'],['q','w'],['k','w'],['w','s'],['s','a'],['a','z'],['v','z']];
+const FH=['El recorrido completo para un token. Avanza para seguirlo etapa por etapa.',
+ 'Entrada: el embedding de «journey» (x⁽²⁾) y los de toda la frase (X).',
+ 'Tres proyecciones en paralelo. La query solo de «journey»; las keys y los values de todos los tokens.',
+ 'La query se compara con cada key: 6 productos punto, uno por token.',
+ 'Los scores se dividen por √d_k para que softmax no se sature.',
+ 'Softmax convierte los scores en pesos positivos que suman 1.',
+ 'Los pesos mezclan los values: z⁽²⁾ es su promedio ponderado.'];
+function flow(t){
+  const nw=160,nh=52,by={};FN.forEach(n=>by[n[0]]=n);
+  const cl=st=>t==0?'':st==t?'on':st>t?'dim':'';
+  let h='<svg viewBox="0 0 560 570" style="width:100%;max-width:560px;margin:auto;display:block" role="img" aria-label="Diagrama de flujo del mecanismo de atención"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--mute)"/></marker></defs>';
+  FE.forEach(([u,v])=>{const A=by[u],B=by[v],y1=A[2]+nh/2,y2=B[2]-nh/2-3,m=(y1+y2)/2;
+    h+=`<path class="fe ${cl(B[6])}" d="M${A[1]} ${y1}C${A[1]} ${m} ${B[1]} ${m} ${B[1]} ${y2}" marker-end="url(#ar)"/>`});
+  h+=`<text x="470" y="380" text-anchor="middle" fill="var(--mute)" style="font-size:12px" class="${t>0&&t<2?'dim':''}">W_q, W_k y W_v son</text><text x="470" y="396" text-anchor="middle" fill="var(--mute)" style="font-size:12px" class="${t>0&&t<2?'dim':''}">lo único que se aprende</text>`;
+  FN.forEach(([id,x,y,ti,sub,c,st])=>{h+=`<g class="fn ${cl(st)}" style="--c:var(--${c})"><rect x="${x-nw/2}" y="${y-nh/2}" width="${nw}" height="${nh}" rx="10"/><text class="t" x="${x}" y="${y-3}">${ti}</text><text class="s" x="${x}" y="${y+15}">${sub}</text></g>`});
+  return h+`</svg><p class="calc"><span class="hint">${FH[t]}</span></p>`;
+}
+
+const steps=[
+ {name:'Entradas',title:'Los embeddings de entrada',n:1,
+  text:'La frase «Your journey starts with one step» llega como una matriz X de 6×3, con una fila por token y 3 números por embedding. Vamos a calcular el context vector de «journey», que es la fila x⁽²⁾.',
+  code:`inputs = torch.tensor([...])  # 6×3
+x_2 = inputs[1]               # "journey"
+d_in = inputs.shape[1]        # 3
+d_out = 2`,
+  view:t=>`<div class="eq">${mat({d:X,name:'X',rl:tok,dec:2,hr:t?1:-1})}</div><p class="calc"><span class="hint">${t?'x⁽²⁾ = [0.55, 0.87, 0.66] es el embedding de «journey»':'6 tokens × 3 dimensiones'}</span></p>`},
+ {name:'Pesos',title:'Las matrices de pesos',n:4,
+  text:'W_q, W_k y W_v proyectan cada embedding de 3 dimensiones a 2. Las 3 filas vienen impuestas por el tamaño del embedding (d_in = 3): para hacer x @ W, las columnas de x deben coincidir con las filas de W. Si los embeddings fueran de 768, W tendría 768 filas. Las 2 columnas son una elección (d_out = 2), y cada columna produce un número del resultado. El libro usa 2 para que haya pocos números; en GPT d_in y d_out suelen ser iguales (768 → 768). W_q y W_k deben tener el mismo d_out, porque después se hace el producto punto q · k. Aquí los pesos salen de torch.rand con la semilla 123; en un modelo real se aprenden durante el entrenamiento.',
+  code:`torch.manual_seed(123)
+W_query = torch.nn.Parameter(torch.rand(d_in, d_out), requires_grad=False)
+W_key   = torch.nn.Parameter(torch.rand(d_in, d_out), requires_grad=False)
+W_value = torch.nn.Parameter(torch.rand(d_in, d_out), requires_grad=False)`,
+  view:t=>{
+    const all=[[Wq,'W_q','q'],[Wk,'W_k','k'],[Wv,'W_v','v']];
+    if(t<3)return `<div class="eq">${all.map(([d,name,c],i)=>mat({d,name,c,show:()=>i<=t})).join('')}</div><p class="calc"><span class="hint">Las tres son de 3×2. ¿Por qué esas dimensiones?</span></p>`;
+    if(t==3)return shapes('in')+`<div class="eq">${mat({d:x2,name:'x⁽²⁾',rl:['journey'],dec:2,hc:-1,hr:0})}<span class="op">@</span>${mat({d:Wq,name:'W_q',c:'q',hr:-1,rl:['x₁','x₂','x₃']})}</div><ul class="why"><li><b>3 filas</b>: una por cada número del embedding. Las dimensiones de adentro (3 y 3) tienen que coincidir para poder multiplicar.</li><li>Este 3 no se elige, lo impone d_in. Con embeddings de 768, W tendría 768 filas.</li></ul>`;
+    return shapes('out')+`<div class="eq">${mat({d:Wq,name:'W_q',c:'q',cl:['→ q₁','→ q₂'],hc:1})}</div><ul class="why"><li><b>2 columnas</b>: cada columna produce un número del resultado. Es una elección de diseño (d_out = 2).</li><li>El libro usa 2 para que los números sean pocos; en GPT suele ser 768 → 768.</li><li>W_q y W_k deben tener el mismo d_out, porque luego se hace q · k. Por eso q, k y v quedan de 2 dimensiones, y z⁽²⁾ también.</li></ul>`}},
+ {name:'Query',title:'La query de «journey»',n:2,
+  text:'q⁽²⁾ = x⁽²⁾ @ W_q. Cada número sale de multiplicar la fila de «journey» por una columna de W_q y sumar. La query representa lo que «journey» busca en los demás tokens. Solo necesitamos esta query porque solo estamos calculando z⁽²⁾.',
+  code:`query_2 = x_2 @ W_query
+print(query_2)
+# tensor([0.4306, 1.4551])`,
+  view:t=>mul(t,{A:x2,B:Wq,an:'x⁽²⁾',bn:'W_q',rn:'q⁽²⁾',cb:'q',cr:'q',ra:['journey'],da:2,note:(i,j)=>`La columna ${j+1} de W_q da el número ${j+1} de q⁽²⁾`})},
+ {name:'Keys',title:'Las keys de todos los tokens',n:12,
+  text:'Necesitamos la key de cada token, porque la query de «journey» se va a comparar contra todas. Es la misma operación repetida fila por fila: X (6×3) @ W_k (3×2) = K (6×2). La fila de «journey» en K es k⁽²⁾.',
+  code:`keys = inputs @ W_key
+print(keys.shape)
+# torch.Size([6, 2])`,
+  view:t=>mul(t,{A:X,B:Wk,an:'X',bn:'W_k',rn:'K',cb:'k',cr:'k',ra:tok,da:2})},
+ {name:'Values',title:'Los values de todos los tokens',n:12,
+  text:'Los values son lo que cada token aporta al resultado final. Se calculan igual que las keys, ahora con W_v: V = X @ W_v.',
+  code:`values = inputs @ W_value
+print(values.shape)
+# torch.Size([6, 2])`,
+  view:t=>mul(t,{A:X,B:Wv,an:'X',bn:'W_v',rn:'V',cb:'v',cr:'v',ra:tok,da:2})},
+ {name:'Scores',title:'Attention scores',n:7,
+  text:'Comparamos q⁽²⁾ con cada key usando producto punto. Para hacerlo de una vez transponemos K (6×2 pasa a 2×6, las filas se vuelven columnas), y así q⁽²⁾ @ Kᵀ da los 6 scores ω₂₁ … ω₂₆. Un score alto quiere decir que esa key se parece a la query. El producto punto solo se puede hacer porque q y k tienen el mismo tamaño, y para eso W_q y W_k comparten d_out = 2.',
+  code:`attn_score_22 = query_2.dot(keys[1])   # un solo score
+# tensor(1.8524)
+
+attn_scores_2 = query_2 @ keys.T        # los 6 a la vez
+# tensor([1.2705, 1.8524, 1.8111, 1.0795, 0.5577, 1.5440])`,
+  view:t=>t==0?`<div class="eq">${mat({d:K,name:'K',c:'k',rl:tok})}<span class="op">→</span>${mat({d:KT,name:'Kᵀ',c:'k',cl:tok})}</div><p class="calc"><span class="hint">Transponer: la key de cada token pasa a ser una columna. q⁽²⁾ [1×2] @ Kᵀ [2×6], los 2 coinciden porque q y k tienen el mismo d_out</span></p>`
+   :mul(t-1,{A:q,B:KT,an:'q⁽²⁾',bn:'Kᵀ',rn:'ω₂',ca:'q',cb:'k',ra:['journey'],kb:tok})},
+ {name:'Softmax',title:'Escalar y aplicar softmax',n:3,
+  text:'Dividimos cada score por √d_k = √2 ≈ 1.414 para que no crezcan demasiado (con scores grandes softmax se satura y los gradientes se vuelven diminutos). Luego exp y normalizamos para que todo sume 1. Esos son los attention weights a₂₁ … a₂₆.',
+  code:`d_k = keys.shape[-1]   # 2
+attn_weights_2 = torch.softmax(attn_scores_2 / d_k**0.5, dim=-1)
+# tensor([0.1500, 0.2264, 0.2199, 0.1311, 0.0906, 0.1820])`,
+  view:t=>{
+    const rows=[['ω₂ᵢ',w[0],'k1'],['÷ √2',sc,''],['e^(·)',ex,''],['a₂ᵢ',a[0],'q1']];
+    let h=`<div class="scroll"><div class="sm"><span></span>${tok.map(x=>`<span class="t">${x}</span>`).join('')}`;
+    rows.forEach(([lab,v,c],r)=>{h+=`<span class="h">${lab}</span>`+v.map(x=>`<span class="${r<=t?c:'x'}">${r<=t?f(x,4):'·'}</span>`).join('')});
+    h+=`<span class="h">peso</span>`+a[0].map(x=>`<span><span class="bar" style="display:block;width:${t>=3?x*400:0}%"></span></span>`).join('')+'</div></div>';
+    const msg=['Los scores que salieron de q⁽²⁾ @ Kᵀ','Divididos por √2 = 1.4142','Exponencial de cada uno; suman '+f(se,4),'Cada exp ÷ '+f(se,4)+', ahora suman '+f(a[0].reduce((x,y)=>x+y),4)][t];
+    return h+`<p class="calc"><span class="hint">${msg}</span></p>`}},
+ {name:'Context',title:'El context vector z⁽²⁾',n:3,
+  text:'z⁽²⁾ = a₂ @ V es un promedio ponderado de los values: cada value se multiplica por su peso y se suman. Como d_out = 2, cada value es un punto en el plano, y z⁽²⁾ queda entre ellos, más cerca de los tokens con más peso («journey» y «starts»). z⁽²⁾ tiene 2 números porque los values tienen d_out = 2. Por eso el gráfico se puede dibujar en el plano: muestra los values, que ya son de 2 dimensiones, y no los embeddings de 3. En la versión simplificada era [0.4419, 0.6515, 0.5683], de 3, porque se promediaban los embeddings originales.',
+  code:`context_vec_2 = attn_weights_2 @ values
+print(context_vec_2)
+# tensor([0.3061, 0.8210])`,
+  view:t=>t<3?mul(t,{A:a,B:V,an:'a₂',bn:'V',rn:'z⁽²⁾',ca:'q',cb:'v',cr:'q',ra:['journey'],ka:tok,db:4}):`<p class="calc" style="font-family:inherit;font-weight:600">Los 6 values y z⁽²⁾ en el plano</p>`+plot()+`<ul class="why"><li><b>Puntos amarillos</b>: los values v⁽ⁱ⁾, las filas de V. Ya son de 2 dimensiones porque salieron de X @ W_v, así que cada uno es un punto (x, y). Los embeddings originales de 3 dimensiones no aparecen aquí.</li><li><b>Rombo</b>: z⁽²⁾, el resultado. Es el promedio ponderado de los 6 puntos amarillos, por eso cae entre ellos.</li><li>El tamaño de cada punto y el grosor de su línea indican su attention weight. «journey» y «starts» pesan más y jalan el rombo hacia ellos; «one» pesa poco.</li></ul>`},
+ {name:'Resumen',title:'Todo junto',n:0,
+  text:'Ese es el recorrido completo para un token. Para calcular todos los context vectors a la vez se usa Q = X @ W_q (6×2) en lugar de solo q⁽²⁾: Q @ Kᵀ da una matriz de scores de 6×6, softmax se aplica por fila, y al multiplicar por V sale Z de 6×2, una fila por token.',
+  code:`queries = inputs @ W_query               # 6×2
+attn_scores = queries @ keys.T           # 6×6
+attn_weights = torch.softmax(attn_scores / d_k**0.5, dim=-1)
+context_vecs = attn_weights @ values     # 6×2`,
+  view:()=>`<div class="flow">${[['x⁽²⁾','1×3','ink'],['q⁽²⁾ · K · V','@ W_q, W_k, W_v','q'],['ω₂','q⁽²⁾ @ Kᵀ · 1×6','k'],['a₂','softmax(ω₂/√2) · 1×6','q'],['z⁽²⁾','a₂ @ V · 1×2','v']].map(([n,s,c])=>`<div style="--c:var(--${c})">${n}<small>${s}</small></div>`).join('<i>→</i>')}</div><div class="eq">${mat({d:z,name:'z⁽²⁾',c:'q',rl:['journey']})}</div><p class="calc" style="font-family:inherit;font-weight:600;margin-top:8px">Qué cambia con el entrenamiento</p><ul class="why"><li><b>W_q y W_k</b> cambian los attention weights, es decir, a quién atiende «journey».</li><li><b>W_v</b> cambia qué información entrega cada token cuando lo atienden.</li><li>En el gráfico del paso 8 se mueven dos cosas: los pesos que deciden dónde cae el rombo, y también los propios puntos amarillos (los values).</li><li>z⁽²⁾ es «journey» enriquecida con su contexto. En «the journey was cancelled» la misma palabra tendría otro z, porque los tokens a su alrededor son distintos. El embedding de entrada es siempre el mismo; el context vector cambia según la frase.</li></ul>`},
+ {name:'Flujo',title:'Diagrama de flujo',n:6,
+  text:'Todo el mecanismo para un token en un solo diagrama. Las flechas indican de dónde sale cada resultado: de X salen tres ramas (query, keys y values); la query y las keys se juntan para dar los scores, que pasan por la escala y el softmax; al final los pesos se juntan con los values para dar z⁽²⁾.',
+  code:`query_2 = x_2 @ W_query                  # 1×2
+keys    = inputs @ W_key                 # 6×2
+values  = inputs @ W_value               # 6×2
+attn_scores_2  = query_2 @ keys.T        # 1×6
+attn_weights_2 = torch.softmax(attn_scores_2 / d_k**0.5, dim=-1)
+context_vec_2  = attn_weights_2 @ values # 1×2`,
+  view:t=>flow(t)}
+];
+
+let S=0,T=0,timer=null;
+const $=id=>document.getElementById(id);
+function render(){
+  const s=steps[S];
+  $('view').innerHTML=s.view(T);
+  $('st').innerHTML=`<span class="n">${S+1}.</span> ${s.title}`;
+  $('sx').textContent=s.text;
+  $('sc').textContent=s.code;
+  $('pos').textContent=`Paso ${S+1} de ${steps.length}`+(s.n?` · ${T}/${s.n}`:'');
+  $('steps').innerHTML=steps.map((x,i)=>`<button data-i="${i}" class="${i==S?'on':i<S?'done':''}">${i+1}. ${x.name}</button>`).join('');
+  $('steps').children[S].scrollIntoView({block:'nearest',inline:'nearest'});
+}
+function next(){
+  if(T<steps[S].n)T++;
+  else if(S<steps.length-1){S++;T=0}
+  else stop();
+  render();
+}
+function prev(){
+  if(T>0)T--;
+  else if(S>0){S--;T=steps[S].n}
+  render();
+}
+function stop(){clearInterval(timer);timer=null;$('play').textContent='Reproducir'}
+function start(){
+  if(S==steps.length-1&&T==steps[S].n){S=0;T=0;render()}
+  timer=setInterval(next,+$('speed').value);$('play').textContent='Pausa';
+}
+$('play').onclick=()=>timer?stop():start();
+$('next').onclick=()=>{stop();next()};
+$('prev').onclick=()=>{stop();prev()};
+$('speed').onchange=()=>{if(timer){stop();start()}};
+$('steps').onclick=e=>{const b=e.target.closest('button');if(!b)return;stop();S=+b.dataset.i;T=0;render()};
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName=='SELECT')return;
+  if(e.key=='ArrowRight'){stop();next()}
+  else if(e.key=='ArrowLeft'){stop();prev()}
+  else if(e.key==' '&&e.target.tagName!='BUTTON'){e.preventDefault();timer?stop():start()}
+});
+S=0;T=1;render();
+}
+</script>
+</body>
+</html>
