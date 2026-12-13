@@ -77,6 +77,12 @@ svg text{font:13px "Libre Franklin",sans-serif}
 .fn.on rect{fill:var(--c);fill-opacity:.2;stroke-width:3}
 .fn,.fe{transition:opacity .3s}.dim{opacity:.22}
 .fe{fill:none;stroke:var(--mute);stroke-width:1.5}.fe.on{stroke:var(--ink);stroke-width:2.5}
+.dic{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 14px;align-items:center;max-width:520px;width:100%;margin:auto}
+.dic .k{color:var(--k);font-weight:600}.dic .vv{color:var(--v);font-weight:600}
+.dic .b{display:flex;align-items:center;gap:8px;font:13px "JetBrains Mono",monospace;color:var(--mute)}
+.dic .b i{display:block;height:12px;background:var(--q);border-radius:3px;transition:width .5s}
+.dic .h{font-size:13px;color:var(--mute)}
+.pill{display:inline-block;background:var(--q);color:#fff;border-radius:999px;padding:2px 12px;font-weight:600}
 @media(prefers-reduced-motion:reduce){.cell.pop{animation:none}*{transition:none!important}}
 </style>
 </head>
@@ -213,6 +219,21 @@ W_value = torch.nn.Parameter(torch.rand(d_in, d_out), requires_grad=False)`,
     if(t<3)return `<div class="eq">${all.map(([d,name,c],i)=>mat({d,name,c,show:()=>i<=t})).join('')}</div><p class="calc"><span class="hint">Las tres son de 3×2. ¿Por qué esas dimensiones?</span></p>`;
     if(t==3)return shapes('in')+`<div class="eq">${mat({d:x2,name:'x⁽²⁾',rl:['journey'],dec:2,hc:-1,hr:0})}<span class="op">@</span>${mat({d:Wq,name:'W_q',c:'q',hr:-1,rl:['x₁','x₂','x₃']})}</div><ul class="why"><li><b>3 filas</b>: una por cada número del embedding. Las dimensiones de adentro (3 y 3) tienen que coincidir para poder multiplicar.</li><li>Este 3 no se elige, lo impone d_in. Con embeddings de 768, W tendría 768 filas.</li></ul>`;
     return shapes('out')+`<div class="eq">${mat({d:Wq,name:'W_q',c:'q',cl:['→ q₁','→ q₂'],hc:1})}</div><ul class="why"><li><b>2 columnas</b>: cada columna produce un número del resultado. Es una elección de diseño (d_out = 2).</li><li>El libro usa 2 para que los números sean pocos; en GPT suele ser 768 → 768.</li><li>W_q y W_k deben tener el mismo d_out, porque luego se hace q · k. Por eso q, k y v quedan de 2 dimensiones, y z⁽²⁾ también.</li></ul>`}},
+ {name:'Analogía',title:'La analogía del diccionario',n:1,
+  text:'El artículo original («Attention is all you need») toma la idea de una base de datos o un diccionario. La query es lo que pregunto, la key es la etiqueta con la que se compara mi pregunta, y el value es lo que me devuelven si hay coincidencia. En un diccionario de Python, d["journey"] compara la query con cada key y devuelve el value de la que coincide exactamente. La atención hace lo mismo, pero «suave»: compara la query con todas las keys, y en lugar de devolver un solo value devuelve una mezcla de todos, ponderada por qué tanto coincide cada uno. Como son tres papeles distintos, hay tres matrices.',
+  code:`d = {"Your": v1, "journey": v2, "starts": v3,
+     "with": v4, "one": v5, "step": v6}
+d["journey"]      # coincidencia exacta -> devuelve v2
+
+# atención: coincidencia suave -> mezcla de todos
+context_vec_2 = attn_weights_2 @ values`,
+  view:t=>{
+    const wt=t?a[0]:tok.map((_,i)=>i==1?1:0), mx=Math.max(...wt);
+    let h=`<p class="calc" style="font-family:inherit">query: <span class="pill">journey</span></p><div class="dic"><span class="h">key</span><span class="h">${t?'qué tanto coincide (attention weight)':'¿coincide exactamente?'}</span><span class="h">value</span>`;
+    tok.forEach((x,i)=>{h+=`<span class="k">${x}</span><span class="b"><i style="width:${wt[i]/mx*70}%"></i>${t?f(wt[i],2):(wt[i]?'sí':'no')}</span><span class="vv">v⁽${'¹²³⁴⁵⁶'[i]}⁾</span>`});
+    h+='</div>';
+    const r=t?`devuelve la mezcla 0.15·v⁽¹⁾ + 0.23·v⁽²⁾ + … + 0.18·v⁽⁶⁾ = z⁽²⁾ = [${f(z[0][0],4)}, ${f(z[0][1],4)}]`:`d["journey"] devuelve solo v⁽²⁾ = [${f(V[1][0],4)}, ${f(V[1][1],4)}]`;
+    return h+`<p class="calc"><b>${t?'Atención (suave)':'Diccionario de Python (exacto)'}</b><br><span class="hint">${r}</span></p>`}},
  {name:'Query',title:'La query de «journey»',n:2,
   text:'q⁽²⁾ = x⁽²⁾ @ W_q. Cada número sale de multiplicar la fila de «journey» por una columna de W_q y sumar. La query representa lo que «journey» busca en los demás tokens. Solo necesitamos esta query porque solo estamos calculando z⁽²⁾.',
   code:`query_2 = x_2 @ W_query

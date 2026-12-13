@@ -237,6 +237,23 @@ Para eso vamos a introducir tres matrices entrenables $W_q$, $W_k$ y $W_v$, esta
 
 ![alt text](image-6.png)
 
+### Por qué tres matrices, la analogía del diccionario
+
+El artículo original ("Attention is all you need") toma la idea de una base de datos o un diccionario
+
+- **Query**. Lo que pregunto.
+- **Key**. La etiqueta con la que se compara mi pregunta.
+- **Value**. Lo que me devuelven si hay coincidencia.
+
+En un diccionario de Python `d["journey"]` compara la query con cada key y devuelve el value de la que coincide exactamente. La atención hace lo mismo pero "suave", compara la query con todas las keys y en lugar de devolver un solo value devuelve una mezcla de todos, ponderada por qué tanto coincide cada uno. Como son tres papeles distintos hay tres matrices
+
+```python
+d = {"Your": v1, "journey": v2, "starts": v3, "with": v4, "one": v5, "step": v6}
+d["journey"]                              # coincidencia exacta -> devuelve v2
+
+context_vec_2 = attn_weights_2 @ values   # coincidencia suave -> 0.15·v1 + 0.23·v2 + ... + 0.18·v6
+```
+
 ### Cómo se conecta con la versión simplificada
 
 En la versión simplificada cada embedding $x^{(i)}$ ya cumplía tres papeles a la vez, aunque no les pusimos nombre. Si miramos el código que usamos para calcular $z^{(2)}$
