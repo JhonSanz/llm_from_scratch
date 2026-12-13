@@ -279,3 +279,26 @@ Es importante recordar que **estamos haciendo todo nuestro análisis "parados" e
 Y finalmente normalizamos igual que antes
 
 ![alt text](image-8.png)
+
+podemos igual que antes compactar las operaciones usando matrices
+
+```python
+x_2 = inputs[1] #1
+d_in = inputs.shape[1] #2
+d_out = 2 #3
+
+# temrinar de poner el codigo ....
+```
+
+> copiar la figura 3.17
+
+Similar to when we computed the context vector as a weighted sum over the input vectors, we now compute the context vector as a weighted sum over the value vectors. Here, the attention weights serve as a weighting factor that weighs the respective importance of each value vector. Also as before, we can use matrix multiplication to obtain the output in one step:
+
+> ver la figura 3.18 y la explicacion 
+
+> despues el autor continua con la explicacion del codigo en una seccion entera, solo copiar en resultado final y una breve explicacion
+
+# Hidding future words with casual attentio
+
+
+
