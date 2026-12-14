@@ -499,3 +499,14 @@ tensor([[1.0000, 0.0000, 0.0000, 0.0000, 0.0000, 0.0000],
 un buen truco para ahorranos todo esto es cambiar los $0$ por $-\infty$ de esa manera la función softmax lo hará cero por la exponencial que está en la función
 
 # Masking additional attention weights with dropout
+
+dropout en deep learning es una técnica donde unidades de capas ocultas seleccionadas aleatoriamente son ignoradas durante el entrenamiento. este método ayuda a prevenir el overfitting 
+
+![alt text](image-13.png)
+
+dropout in the attention mechanism is typically applied at two specific times: after calculating the attention weights or after applying the attention weights to the value vectors. Here we will apply the dropout mask after computing the attention weights
+
+When applying dropout to an attention weight matrix with a rate of 50%, half of the elements in the matrix are randomly set to zero. To compensate for the reduction in active elements, the values of the remaining elements in the matrix are scaled up by a factor of 1/0.5 = 2. This scaling is crucial to maintain the overall balance of the attention weights, ensuring that the average influence of the attention mechanism remains consistent during both the training and inference phases.
+
+# Extending single-head attention to multi-head attention
+
