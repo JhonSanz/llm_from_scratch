@@ -510,3 +510,15 @@ When applying dropout to an attention weight matrix with a rate of 50%, half of 
 
 # Extending single-head attention to multi-head attention
 
+In practical terms, implementing multi-head attention involves creating multiple instances of the self-attention mechanism (see figure 3.18), each with its own weights, and then combining their outputs
+
+![alt text](image-14.png)
+
+![alt text](image-15.png)
+
+
+Cada head produce su propia matriz de context vectors $Z_i$ de forma `[num_tokens, d_out]`. Al final se concatenan por columnas con `torch.cat([head(x) for head in self.heads], dim=-1)`. Cada fila sigue siendo un token y el resultado queda de forma `[num_tokens, d_out * num_heads]`. En la figura, el 5.º token recibe $[-0.7, -0.1]$ de $Z_1$ y $[0.7, 0.4]$ de $Z_2$, y en $Z$ queda $[-0.7, -0.1, 0.7, 0.4]$.
+
+La máscara causal es la misma en todas las heads porque es fija y siempre tapa los tokens futuros. La máscara de dropout se sortea al azar en cada head y en cada paso de entrenamiento, así que cada head apaga posiciones diferentes. Con `model.eval()` el dropout se desactiva.
+
+Las heads se diferencian sobre todo porque cada una arranca con sus propias $W_q$, $W_k$, $W_v$ inicializadas al azar. Se entrenan todas juntas con una sola loss y el gradiente llega a cada una a través de la concatenación. Como colaboran para bajar la misma loss, terminan fijándose en relaciones distintas entre los tokens. El dropout ayuda a que la red sea más robusta y evita el overfitting, pero muchos LLMs modernos se entrenan sin dropout y sus heads igual se especializan.
