@@ -522,3 +522,44 @@ Cada head produce su propia matriz de context vectors $Z_i$ de forma `[num_token
 La máscara causal es la misma en todas las heads porque es fija y siempre tapa los tokens futuros. La máscara de dropout se sortea al azar en cada head y en cada paso de entrenamiento, así que cada head apaga posiciones diferentes. Con `model.eval()` el dropout se desactiva.
 
 Las heads se diferencian sobre todo porque cada una arranca con sus propias $W_q$, $W_k$, $W_v$ inicializadas al azar. Se entrenan todas juntas con una sola loss y el gradiente llega a cada una a través de la concatenación. Como colaboran para bajar la misma loss, terminan fijándose en relaciones distintas entre los tokens. El dropout ayuda a que la red sea más robusta y evita el overfitting, pero muchos LLMs modernos se entrenan sin dropout y sus heads igual se especializan.
+
+
+Ahora una mejora 
+
+![alt text](image-16.png)
+
+
+el autor se ahorra el paso simplemente calculando la matriz Q de dimensión 4 y luego le hace un split, maravillosa jugada. Otros trucos deben hacerse pero se verá con mas detalle en el código
+
+### Claude dice: el truco del split de pesos
+
+En el `MultiHeadAttentionWrapper` cada head tiene sus propias matrices y se calcula por separado, una tras otra. La clase `MultiHeadAttention` del libro llega al mismo resultado con una sola matriz grande por cada papel ($W_q$, $W_k$, $W_v$) y luego la parte en trozos, uno por head.
+
+La idea se entiende pensando en las columnas. Si tenemos 2 heads y cada una usa `head_dim = 2`, apilar sus dos matrices $W_{q1}$ y $W_{q2}$ de forma `[d_in, 2]` una al lado de la otra da una sola matriz $W_q$ de forma `[d_in, 4]`. Multiplicar `x @ W_q` da exactamente lo mismo que calcular `x @ W_q1` y `x @ W_q2` y concatenar los resultados. Las primeras 2 columnas son las queries de la head 1 y las últimas 2 son las de la head 2. Por eso basta con una multiplicación grande y luego reacomodar el tensor.
+
+El reacomodo se hace con `view` y `transpose`. Con `b` el tamaño del batch y `T` el número de tokens, las formas van así:
+
+```python
+d_out = num_heads * head_dim          # por eso d_out debe ser divisible por num_heads
+
+queries = self.W_query(x)             # [b, T, d_out]
+queries = queries.view(b, T, num_heads, head_dim)   # partimos las columnas en heads
+queries = queries.transpose(1, 2)     # [b, num_heads, T, head_dim]
+# lo mismo para keys y values
+
+attn_scores = queries @ keys.transpose(2, 3)   # [b, num_heads, T, T]
+# máscara causal, softmax con escala y dropout, igual que antes
+
+context = attn_weights @ values       # [b, num_heads, T, head_dim]
+context = context.transpose(1, 2)     # [b, T, num_heads, head_dim]
+context = context.contiguous().view(b, T, d_out)   # equivale a concatenar las heads
+context = self.out_proj(context)      # [b, T, d_out]
+```
+
+El `transpose(1, 2)` pone la dimensión de las heads justo después del batch. Así PyTorch trata cada head como una matriz independiente y la multiplicación `queries @ keys.transpose(2, 3)` calcula los attention scores de todas las heads a la vez. Ninguna head ve los números de otra, igual que en el wrapper.
+
+Al final se deshace el camino. Se vuelve a `[b, T, num_heads, head_dim]` y el `view` junta las dos últimas dimensiones en `d_out`, que es lo mismo que el `torch.cat(..., dim=-1)` del wrapper. El `contiguous()` hace falta porque después de un `transpose` los datos no quedan ordenados en memoria como `view` necesita.
+
+Hay dos diferencias con el wrapper. La primera es que aquí `d_out` es la dimensión total, así que cada head trabaja con `d_out / num_heads` dimensiones y el tamaño de la salida no crece al agregar heads. La segunda es la capa `out_proj`, que mezcla la información de las heads después de juntarlas.
+
+La ventaja del split es la velocidad. En lugar de `num_heads` multiplicaciones pequeñas hechas una tras otra, se hacen tres multiplicaciones grandes para Q, K y V y una operación en lote para la atención. Las GPUs rinden mucho mejor con pocas operaciones grandes que con muchas pequeñas.
