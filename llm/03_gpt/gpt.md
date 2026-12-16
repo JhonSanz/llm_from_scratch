@@ -32,7 +32,7 @@ GPT_CONFIG_124M = {
 ![alt text](image-1.png)
 
 
-# El esqueleto del modelo
+## 1 GPT BACKBONE
 
 El libro arma primero el modelo completo con piezas vacías (Dummy) para ver el recorrido de los datos, y después reemplaza cada pieza por la real
 
@@ -141,3 +141,57 @@ x3 = self.trf_blocks(x2)
 **Qué queda fuera del forward**
 
 La tokenización ocurre antes, por eso `in_idx` ya llega como números. La elección del siguiente token ocurre después, cuando otro código toma los logits para generar texto o para calcular la loss.
+
+## LAYER NORMALIZATION
+
+Continuando con los elementos necesarios encontramos esta capa, y es muy improtante no confundir con la normalización que hicimos en el mecanismo de antención
+
+|                           | Softmax en la atención                    | Layer normalization                                  |
+|---------------------------|-------------------------------------------|------------------------------------------------------|
+| Qué normaliza             | los attention scores                      | el vector de cada token (sus 768 valores)            |
+| Resultado                 | pesos positivos que suman 1               | valores con media 0 y varianza 1                     |
+| Para qué sirve            | decidir cuánta atención recibe cada token | mantener los números en un rango estable al entrenar |
+| ¿Tiene pesos entrenables? | No                                        | Sí, scale y shift                                    |
+
+En resumen esta capa ataca los problemas de deep learning networks relacionados a los exploding gradients. Es una situación donde el proceso de aprendizaje tiene problemas para ajustar los pesos y establecer los parámetros de la red. Entonces esta capa de normalización mejora la estabilidad y la eficiencia del entrenamiento de la red
+
+"The main idea behind layer normalization is to adjust the activations (outputs) of a neural network layer to have a mean of 0 and a variance of 1, also known as unit variance. This adjustment speeds up the convergence to effective weights and ensures consistent, reliable training"
+
+layer normalization is typically applied before and after the multi-head attention module, and before the final output layer
+
+### Claude dice: el ejemplo del libro
+
+La layer norm toma el vector de cada token, le resta su media y lo divide por su desviación estándar. Como los datos atraviesan 12 bloques seguidos, esto evita que los valores crezcan o se encojan cada vez más.
+
+El libro lo muestra con una red de juguete que no forma parte del GPT, solo sirve para tener unos números que normalizar
+
+```python
+torch.manual_seed(123)
+batch_example = torch.randn(2, 5)                    # 2 ejemplos con 5 números cada uno
+layer = nn.Sequential(nn.Linear(5, 6), nn.ReLU())    # convierte 5 números en 6, ReLU cambia los negativos por 0
+out = layer(batch_example)
+print(out)
+
+>> tensor([[0.2260, 0.3470, 0.0000, 0.2216, 0.0000, 0.0000],    # salida del ejemplo 1
+        [0.2133, 0.2394, 0.0000, 0.5198, 0.3297, 0.0000]],      # salida del ejemplo 2
+       grad_fn=<ReluBackward0>)
+
+# dim=-1 calcula sobre la última dimensión, o sea una media y una varianza por fila
+mean = out.mean(dim=-1, keepdim=True)
+var = out.var(dim=-1, keepdim=True)
+
+out_norm = (out - mean) / torch.sqrt(var)
+```
+
+Así queda la primera fila
+
+```
+antes:    [0.226, 0.347, 0.000, 0.222, 0.000, 0.000]    media 0.132, varianza 0.023
+después:  [0.61,  1.41, -0.87,  0.58, -0.87, -0.87]     media 0, varianza 1
+```
+
+Cada fila se normaliza usando solo sus propios valores. En el GPT cada fila es el vector de un token, con 768 valores en lugar de 6.
+
+> La figura 4.5 del libro dice que la varianza inicial es 0.39, pero con esos números da 0.023. Parece una errata
+
+En cada bloque hay dos layer norms, una antes de la atención y otra antes de la feed forward. Además está `final_norm`, que se aplica una vez al salir de los 12 bloques.
