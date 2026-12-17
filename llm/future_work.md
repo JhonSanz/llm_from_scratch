@@ -113,3 +113,70 @@ Con una VPS de 2 vCPU y 4 GB de RAM alcanza. Un mensaje corto se clasifica en un
 - [ ] Exportar a ONNX, cuantizar y comparar precisión antes y después.
 - [ ] API con FastAPI y prueba de latencia en una VPS pequeña.
 - [ ] Comparar contra un LLM en zero-shot con los mismos datos de prueba.
+
+## Ver cómo una red cambia las dimensiones de un vector
+
+La idea surgió estudiando la feed forward del GPT (capítulo 4.3), que expande cada token de 768 a 3072 dimensiones y luego lo contrae otra vez a 768. Son dos experimentos visuales, uno que sube de dimensión y otro que baja.
+
+### Experimento 1: levantar dos círculos de 2D a 3D
+
+Dos círculos, uno dentro del otro, no se pueden separar con una línea recta en 2D. Si se agrega una tercera coordenada $z = x^2 + y^2$, el círculo de afuera sube y el de adentro se queda abajo, y en 3D un plano horizontal los separa.
+
+```python
+import numpy as np
+import matplotlib.pyplot as plt
+
+t = np.linspace(0, 2 * np.pi, 200)
+adentro = np.c_[0.5 * np.cos(t), 0.5 * np.sin(t)] + np.random.normal(0, 0.05, (200, 2))
+afuera  = np.c_[1.5 * np.cos(t), 1.5 * np.sin(t)] + np.random.normal(0, 0.05, (200, 2))
+
+fig = plt.figure(figsize=(10, 4))
+
+ax = fig.add_subplot(1, 2, 1)
+ax.scatter(*adentro.T, s=5)
+ax.scatter(*afuera.T, s=5)
+ax.set_title("2D: no se separan con una recta")
+
+ax = fig.add_subplot(1, 2, 2, projection="3d")
+for p in (adentro, afuera):
+    ax.scatter(p[:, 0], p[:, 1], (p ** 2).sum(axis=1), s=5)
+ax.set_title("3D con z = x² + y²: los separa un plano")
+
+plt.show()
+```
+
+Aquí la tercera coordenada la elegimos nosotros. La parte interesante es entrenar una red que la encuentre sola:
+
+```
+Linear(2 → 3)  →  activación (GELU o ReLU)  →  Linear(3 → 1)  →  círculo de adentro o de afuera
+```
+
+Después de entrenarla se grafican en 3D los 3 valores de la capa oculta de cada punto. Ahí debería verse que la red levantó los puntos para poder separarlos con un plano, que es lo mismo que hace la feed forward del GPT con 3072 dimensiones.
+
+Cosas para probar
+
+- Quitar la activación y comprobar que la red ya no puede separarlos, porque dos capas lineales equivalen a una sola.
+- Usar 2 neuronas ocultas en lugar de 3 y ver si alcanza.
+- Hacer una animación de la capa oculta durante el entrenamiento para ver cómo se van separando los círculos.
+
+### Experimento 2: bajar de muchas dimensiones a 2D o 3D
+
+Es la dirección contraria y sirve para mirar dentro de un modelo. El gráfico de Word2Vec del capítulo 1, con las aves y las capitales agrupadas, se hizo así, comprimiendo vectores de cientos de dimensiones a 2 para poder dibujarlos.
+
+| herramienta | tipo | qué conserva |
+|---|---|---|
+| PCA | lineal | las direcciones donde los datos varían más |
+| t-SNE | no lineal | los vecinos cercanos, bueno para ver grupos |
+| UMAP | no lineal | vecinos cercanos y algo de la estructura global, más rápido que t-SNE |
+| autoencoder con cuello de botella de 2 o 3 neuronas | red neuronal | lo que la red necesita para reconstruir el vector |
+
+La prueba concreta es tomar los embeddings de tokens de GPT-2 (la matriz `wte` de 50257 × 768, disponible en `transformers`), elegir unas cuantas palabras de grupos distintos (números, colores, países, verbos) y proyectarlas a 3D con las tres herramientas para comparar qué tan bien se agrupan.
+
+### Siguientes pasos
+
+- [ ] Correr el código de los círculos con $z = x^2 + y^2$.
+- [ ] Entrenar la red `2 → 3 → 1` en PyTorch y graficar su capa oculta en 3D.
+- [ ] Repetir sin activación y con 2 neuronas ocultas.
+- [ ] Animar la capa oculta durante el entrenamiento.
+- [ ] Cargar los embeddings de GPT-2 y proyectarlos con PCA, t-SNE y UMAP.
+- [ ] Entrenar un autoencoder pequeño con cuello de botella de 3 y comparar con las demás proyecciones.

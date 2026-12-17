@@ -32,7 +32,7 @@ GPT_CONFIG_124M = {
 ![alt text](image-1.png)
 
 
-## 1 GPT BACKBONE
+# 1 GPT BACKBONE
 
 El libro arma primero el modelo completo con piezas vacías (Dummy) para ver el recorrido de los datos, y después reemplaza cada pieza por la real
 
@@ -142,7 +142,7 @@ x3 = self.trf_blocks(x2)
 
 La tokenización ocurre antes, por eso `in_idx` ya llega como números. La elección del siguiente token ocurre después, cuando otro código toma los logits para generar texto o para calcular la loss.
 
-## LAYER NORMALIZATION
+# 2 LAYER NORMALIZATION
 
 Continuando con los elementos necesarios encontramos esta capa, y es muy improtante no confundir con la normalización que hicimos en el mecanismo de antención
 
@@ -195,3 +195,172 @@ Cada fila se normaliza usando solo sus propios valores. En el GPT cada fila es e
 > La figura 4.5 del libro dice que la varianza inicial es 0.39, pero con esos números da 0.023. Parece una errata
 
 En cada bloque hay dos layer norms, una antes de la atención y otra antes de la feed forward. Además está `final_norm`, que se aplica una vez al salir de los 12 bloques.
+
+```
+                 token IDs  [batch, seq_len]
+                     │
+          ┌──────────▼──────────┐
+          │ tok_emb + pos_emb   │
+          │ dropout             │
+          └──────────┬──────────┘
+                     │  x  [batch, seq_len, 768]
+                     │
+   ╔═════════════════▼═════════════════════╗
+   ║  BLOQUE TRANSFORMER   (se repite × 12) ║
+   ║                                        ║
+   ║        x ──────────────┐               ║
+   ║        │               │ shortcut      ║
+   ║  ┌─────▼──────┐        │               ║
+   ║  │ LayerNorm 1│ ◄──────┼──── (1)       ║
+   ║  └─────┬──────┘        │               ║
+   ║  ┌─────▼──────┐        │               ║
+   ║  │ Multi-head │        │               ║
+   ║  │ attention  │        │               ║
+   ║  └─────┬──────┘        │               ║
+   ║     dropout            │               ║
+   ║        │               │               ║
+   ║       (+) ◄────────────┘               ║
+   ║        │                               ║
+   ║        x ──────────────┐               ║
+   ║        │               │ shortcut      ║
+   ║  ┌─────▼──────┐        │               ║
+   ║  │ LayerNorm 2│ ◄──────┼──── (2)       ║
+   ║  └─────┬──────┘        │               ║
+   ║  ┌─────▼──────┐        │               ║
+   ║  │ Feed       │        │               ║
+   ║  │ forward    │        │               ║
+   ║  └─────┬──────┘        │               ║
+   ║     dropout            │               ║
+   ║        │               │               ║
+   ║       (+) ◄────────────┘               ║
+   ║        │                               ║
+   ╚════════╪═══════════════════════════════╝
+            │
+     ┌──────▼──────┐
+     │ final_norm  │ ◄─────────────── (3)
+     └──────┬──────┘
+     ┌──────▼──────┐
+     │  out_head   │
+     └──────┬──────┘
+            │
+     logits [batch, seq_len, 50257]
+```
+
+1. **LayerNorm 1**, antes de la atención.
+2. **LayerNorm 2**, antes de la feed forward. Es la que el libro llama "after the multi-head attention".
+3. **final_norm**, después de los 12 bloques y antes de `out_head`. Es la pieza que hoy ocupa `DummyLayerNorm`.
+
+En total son 12 × 2 + 1 = 25 layer norms, y cada una tiene sus propios `scale` y `shift`.
+
+En el camino de la derecha (shortcut) la suma `(+)` recibe la `x` original, y la layer norm solo se aplica a la copia que entra a la atención o a la feed forward. Esto se llama **Pre-LayerNorm** y es lo que usa GPT-2. El transformer original de 2017 normalizaba después de la suma.
+
+
+Finalmente con todo lo que hemos aprendido ya podemos reescribir la clase dummy
+
+```python
+class LayerNorm(nn.Module):
+    def __init__(self, emb_dim):
+        super().__init__()
+        self.eps = 1e-5
+        # The scale and shift are two trainable parameters (of the same dimension as the input) that the LLM automatically adjusts during training if it is determined that doing so would improve the model’s performance on its training
+        self.scale = nn.Parameter(torch.ones(emb_dim))
+        self.shift = nn.Parameter(torch.zeros(emb_dim))
+
+    def forward(self, x):
+        mean = x.mean(dim=-1, keepdim=True)
+        var = x.var(dim=-1, keepdim=True, unbiased=False)
+        norm_x = (x - mean) / torch.sqrt(var + self.eps)
+        return self.scale * norm_x + self.shift
+```
+
+# 3 Implementing a feed forward network with GELU activations
+
+*Gaussian error linear*. En esta sección el autor explora esta función de activación, que cumple un rol similar a la "ReLU" y en general todas las usadas en redes neuronales.
+
+![alt text](image-2.png)
+
+
+```python
+class GELU(nn.Module):
+    def __init__(self):
+        super().__init__()
+
+    def forward(self, x):
+        return 0.5 * x * (1 + torch.tanh(
+            torch.sqrt(torch.tensor(2.0 / torch.pi)) * 
+            (x + 0.044715 * torch.pow(x, 3))
+        ))
+```
+
+![alt text](image-3.png)
+
+visualmente es una diferencia aparentemente despreciable, pero esa pequeña cola suave permite que algunos valores negativos aporten al aprendizaje. Según el texto esto a mostrado buenos resultados y es de las funciones de activación populares usadas en LLMs
+
+```python
+class FeedForward(nn.Module):
+    def __init__(self, cfg):
+        super().__init__()
+        self.layers = nn.Sequential(
+            nn.Linear(cfg["emb_dim"], 4 * cfg["emb_dim"]),
+            GELU(),
+            nn.Linear(4 * cfg["emb_dim"], cfg["emb_dim"]),
+        )
+
+    def forward(self, x):
+        return self.layers(x)
+```
+
+the FeedForward module is a small neural network consisting of two Linear layers and a GELU activation function. In the 124-million-parameter GPT model, it receives the input batches with tokens that have an embedding size of 768 each via the GPT_CONFIG_124M dictionary where GPT_CONFIG_ 124M["emb_dim"] = 768
+
+![alt text](image-4.png)
+
+
+### Claude dice: la feed forward por dentro
+
+La `FeedForward` es una red neuronal pequeña dentro de cada bloque transformer, y se entrena junto con el resto del GPT, con la misma loss y el mismo `loss.backward()`. Cada uno de los 12 bloques tiene la suya, con sus propios pesos.
+
+**Expandir y contraer**
+
+Para cada token, por separado:
+
+```
+vector del token     768 números
+      │
+  Linear(768 → 3072)     expande: calcula 3072 combinaciones distintas de los 768 valores
+      │
+  GELU                   decide cuáles de esas combinaciones se activan y cuáles quedan casi en 0
+      │
+  Linear(3072 → 768)     contrae: resume el resultado otra vez en 768 números
+      │
+vector del token     768 números
+```
+
+La entrada y la salida tienen el mismo tamaño porque el resultado se suma a la `x` original en el shortcut y luego pasa al bloque siguiente.
+
+Una forma de leer el "richer representation space" es pensar cada una de las 3072 neuronas del medio como un detector de un patrón, por ejemplo "esto parece un verbo en pasado" o "esto habla de un lugar". GELU deja pasar los detectores que respondieron y apaga los demás, y la segunda capa traduce esa lista de detectores encendidos de vuelta a 768 números. Con más espacio en el medio caben más patrones. El 4 de `4 * emb_dim` es una elección de diseño del GPT original.
+
+**Por qué hace falta GELU en el medio**
+
+Dos capas lineales seguidas equivalen a una sola, porque `x @ W1 @ W2` es lo mismo que `x @ (W1 @ W2)`. Sin la GELU, expandir y contraer no ganaría nada. La no linealidad le permite aprender relaciones que una multiplicación de matrices sola no puede representar.
+
+**Diferencia con la atención**
+
+| | atención | feed forward |
+|---|---|---|
+| mira | todos los tokens anteriores | un solo token a la vez |
+| hace | mezcla información entre tokens | transforma el vector de cada token |
+
+La atención le trae a cada token el contexto de la frase, y después la feed forward procesa ese vector enriquecido, token por token.
+
+**Cuánto pesa en el modelo**
+
+```
+Linear(768 → 3072):  768 × 3072 + 3072 = 2 362 368
+Linear(3072 → 768):  3072 × 768 +  768 = 2 360 064
+                                         ─────────
+por bloque                               4 722 432
+× 12 bloques                            ≈ 56.7 millones
+```
+
+Es casi la mitad de los 124 millones de parámetros, así que una parte grande de lo que el modelo aprende queda guardada en estas redes.
+
