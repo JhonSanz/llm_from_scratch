@@ -364,3 +364,65 @@ por bloque                               4 722 432
 
 Es casi la mitad de los 124 millones de parámetros, así que una parte grande de lo que el modelo aprende queda guardada en estas redes.
 
+# 4 Adding shortcuts connections
+
+orignalmente fueron propuestos para deep networks en computer vision para mitigar el problema de vanishing gradients, el cual consiste en que los gradientes se vuelven progresivamente mas pequeños al propagarse entre las capas, haciendo dificil entrenar las primeras capas
+
+![alt text](image-5.png)
+
+a shortcut connection creates an alternative, shorter path for the gradient to flow through the network by skipping one or more layers, which is achieved by adding the output of one layer to the output of a later layer
+
+> Este tema es interesante y vale la pena ahondar con algun video de apoyo
+
+# 5 Connecting attention an linear layer in a transformer block
+
+Ahora conectamos todo lo abordado anteriormente en el trasnformer block, el cual se repite docenas de veces en el 124-million-parameter GPT-2 architecture
+
+![alt text](image-7.png)
+
+La figura 4.13 muestra un bloque transformer que combina varios componentes, entre ellos el módulo de atención multicabezal enmascarada (*masked multi-head attention*, ver capítulo 3) y el módulo FeedForward que implementamos anteriormente (ver sección 4.3).
+
+Cuando un bloque transformer procesa una secuencia de entrada, cada elemento de la secuencia (por ejemplo, un token de palabra o subpalabra) se representa mediante un vector de tamaño fijo (en este caso, de 768 dimensiones). Las operaciones dentro del bloque transformer, incluidas la atención multicabezal y las capas feed forward, están diseñadas para transformar estos vectores de manera que se conserve su dimensionalidad.
+
+La idea es que el mecanismo de autoatención (*self-attention*) del bloque de atención multicabezal identifica y analiza las relaciones entre los elementos de la secuencia de entrada. En cambio, la red feed forward modifica los datos de forma individual en cada posición. Esta combinación no solo permite una comprensión y un procesamiento más matizados de la entrada, sino que también mejora la capacidad general del modelo para manejar patrones de datos complejos.
+
+
+```python
+from chapter03 import MultiHeadAttention
+
+class TransformerBlock(nn.Module):
+    def __init__(self, cfg):
+        super().__init__()
+        self.att = MultiHeadAttention(
+            d_in=cfg["emb_dim"],
+            d_out=cfg["emb_dim"],
+            context_length=cfg["context_length"],
+            num_heads=cfg["n_heads"], 
+            dropout=cfg["drop_rate"],
+            qkv_bias=cfg["qkv_bias"])
+        self.ff = FeedForward(cfg)
+        self.norm1 = LayerNorm(cfg["emb_dim"])
+        self.norm2 = LayerNorm(cfg["emb_dim"])
+        self.drop_shortcut = nn.Dropout(cfg["drop_rate"])
+
+    def forward(self, x):#1
+        shortcut = x
+        x = self.norm1(x)
+        x = self.att(x)
+        x = self.drop_shortcut(x)
+        x = x + shortcut 
+        shortcut = x         #3
+        x = self.norm2(x)
+        x = self.ff(x)
+        x = self.drop_shortcut(x)
+        x = x + shortcut      #4
+        return x
+```
+
+# 6 Coding the GPT model
+
+![alt text](image-8.png)
+
+### Explorador interactivo
+
+Para recorrer esta arquitectura por niveles está el explorador [gpt_chip/index.html](gpt_chip/index.html). Cada componente de la figura es un chip, y al hacer click se hace zoom hacia sus subcomponentes. Cada uno trae su explicación, el código y un laboratorio interactivo. Funciona sin internet, basta con abrir el archivo en el navegador.

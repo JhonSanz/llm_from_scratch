@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPT-2 por dentro · explorador tipo microchip</title>
+<link rel="stylesheet" href="css/styles.css?v=3">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-chip"></span><span>GPT<b>·</b>SILICON</span></div>
+  <nav class="crumbs" id="crumbs" aria-label="Ruta"></nav>
+  <div class="top-actions">
+    <button id="btnUp" class="ghost" title="Subir un nivel (Esc)">⤴ Subir</button>
+    <button id="btnIndex" class="ghost" title="Índice completo (I)">☰ Índice</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="stage" id="stage">
+    <div class="stage-bar">
+      <div class="seg" id="modeSeg">
+        <button data-mode="circuit" class="on">▦ Circuito</button>
+        <button data-mode="lab">⚗ Laboratorio</button>
+      </div>
+      <div class="stage-hint" id="stageHint"></div>
+    </div>
+    <div class="viewport" id="viewport"></div>
+  </section>
+
+  <aside class="panel" id="panel"></aside>
+</main>
+
+<div class="index-overlay" id="indexOverlay" hidden>
+  <div class="index-card">
+    <div class="index-head"><h2>Mapa del chip</h2><button class="ghost" id="indexClose">✕</button></div>
+    <div id="indexTree"></div>
+  </div>
+</div>
+
+<script src="js/util.js?v=3"></script>
+<script src="js/content.js?v=3"></script>
+<script src="js/widgets_a.js?v=3"></script>
+<script src="js/widgets_b.js?v=3"></script>
+<script src="js/widgets_c.js?v=3"></script>
+<script src="js/app.js?v=3"></script>
+</body>
+</html>
